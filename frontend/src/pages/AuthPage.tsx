@@ -37,14 +37,14 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
     if (isSignup && !data.session) setSent(true); // email confirmation required
   };
 
-  const google = async () => {
-    setError(null);
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: `${window.location.origin}${from}` },
-    });
-    if (error) setError(error.message);
-  };
+  // const google = async () => {
+  //   setError(null);
+  //   const { error } = await supabase.auth.signInWithOAuth({
+  //     provider: "google",
+  //     options: { redirectTo: `${window.location.origin}${from}` },
+  //   });
+  //   if (error) setError(error.message);
+  // };
 
   return (
     <div className="flex min-h-screen flex-col">
