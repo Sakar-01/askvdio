@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app import db
-from app.auth import CurrentUser, get_current_user
+from app.auth import CurrentUser, get_current_user, get_writable_user
 from app.rag.llm import LLMNotConfigured
 from app.rag.summarize import SummaryUnavailable, generate_summary, get_cached
 from app.services import api_keys, limits
@@ -106,7 +106,7 @@ class WaitlistIn(BaseModel):
 
 
 @router.post("/me/waitlist", tags=["me"])
-async def join_waitlist(body: WaitlistIn, user: CurrentUser = Depends(get_current_user)):
+async def join_waitlist(body: WaitlistIn, user: CurrentUser = Depends(get_writable_user)):
     """Paid plans aren't live yet; record interest instead of charging."""
     await limits.get_plan(user.id)  # ensures the profile row exists
     await db.execute("update profiles set waitlist_plan = %s where id = %s", (body.plan, user.id))
@@ -123,7 +123,7 @@ async def list_api_keys(user: CurrentUser = Depends(get_current_user)):
 
 
 @router.post("/me/api-keys", status_code=201, tags=["me"])
-async def create_api_key(body: ApiKeyIn, user: CurrentUser = Depends(get_current_user)):
+async def create_api_key(body: ApiKeyIn, user: CurrentUser = Depends(get_writable_user)):
     """Returns the full key once; only its hash is stored."""
     await limits.get_plan(user.id)
     try:
@@ -133,6 +133,6 @@ async def create_api_key(body: ApiKeyIn, user: CurrentUser = Depends(get_current
 
 
 @router.delete("/me/api-keys/{key_id}", status_code=204, tags=["me"])
-async def revoke_api_key(key_id: str, user: CurrentUser = Depends(get_current_user)):
+async def revoke_api_key(key_id: str, user: CurrentUser = Depends(get_writable_user)):
     if not await api_keys.revoke_key(user.id, key_id):
         raise HTTPException(404, "Key not found")

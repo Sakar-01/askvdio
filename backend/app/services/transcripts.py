@@ -6,18 +6,23 @@ from dataclasses import dataclass
 from youtube_transcript_api import YouTubeTranscriptApi
 from youtube_transcript_api._errors import (
     CouldNotRetrieveTranscript,
+    IpBlocked,
     NoTranscriptFound,
+    PoTokenRequired,
+    RequestBlocked,
     TranscriptsDisabled,
     VideoUnavailable,
+    YouTubeRequestFailed,
 )
 from youtube_transcript_api.proxies import GenericProxyConfig
 
 from app.config import get_settings
 
-try:  # names differ slightly across library versions
-    from youtube_transcript_api._errors import RequestBlocked as _Blocked
-except ImportError:  # pragma: no cover
-    from youtube_transcript_api._errors import IpBlocked as _Blocked
+# Errors YouTube returns when it refuses requests from a server IP (common on cloud hosts).
+_BLOCKED = (RequestBlocked, IpBlocked, PoTokenRequired, YouTubeRequestFailed)
+
+# Stored as the video's skip_reason; the API matches on it to tell the UI indexing was blocked.
+BLOCKED_REASON = "YouTube blocked the caption request from this server"
 
 
 @dataclass
@@ -74,7 +79,7 @@ def fetch_transcript(video_id: str) -> tuple[list[Segment], str]:
         raise TranscriptUnavailable("Video is unavailable") from exc
     except NoTranscriptFound as exc:
         raise TranscriptUnavailable("No captions available") from exc
-    except _Blocked as exc:
-        raise TranscriptBlocked("YouTube blocked the caption request from this server") from exc
+    except _BLOCKED as exc:
+        raise TranscriptBlocked(BLOCKED_REASON) from exc
     except CouldNotRetrieveTranscript as exc:
         raise TranscriptUnavailable(f"Captions could not be fetched ({type(exc).__name__})") from exc

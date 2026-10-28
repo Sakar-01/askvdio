@@ -119,7 +119,7 @@ async def judge_correct(q: dict, answer: str) -> bool | None:
     if not q.get("reference"):
         return None
     data = await llms.ajson(
-        llms._make(get_settings().groq_answer_model, 0.0, json_mode=True),
+        llms._make(get_settings().groq_answer_model, 0.0, get_settings().answer_max_tokens, json_mode=True),
         [
             SystemMessage(JUDGE_SYSTEM),
             HumanMessage(f"Question: {q['question']}\nReference: {q['reference']}\nAnswer: {answer}"),
@@ -139,7 +139,7 @@ async def judge_support(answer: str, sources: list[dict]) -> list[bool]:
         return []
     numbered = "\n\n".join(f"{i}. Claim: {c}\n   Excerpt: {e[:600]}" for i, (c, e) in enumerate(claims, 1))
     data = await llms.ajson(
-        llms._make(get_settings().groq_answer_model, 0.0, json_mode=True),
+        llms._make(get_settings().groq_answer_model, 0.0, get_settings().answer_max_tokens, json_mode=True),
         [SystemMessage(SUPPORT_SYSTEM), HumanMessage(numbered)],
     )
     out = [bool(x) for x in data.get("supported", [])]

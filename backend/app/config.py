@@ -15,6 +15,12 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     groq_answer_model: str = "openai/gpt-oss-120b"
     groq_router_model: str = "openai/gpt-oss-20b"
+    # Output caps keep replies short and stop misuse (e.g. "write me a whole app").
+    # gpt-oss counts its reasoning tokens toward these, so reasoning stays "low".
+    answer_max_tokens: int = 1200
+    router_max_tokens: int = 400
+    summary_max_tokens: int = 1200
+    llm_reasoning_effort: str = "low"
 
     # YouTube
     youtube_api_key: str = ""
@@ -47,6 +53,8 @@ class Settings(BaseSettings):
     run_worker: bool = True
     worker_poll_s: float = 3.0
     demo_rate_limit: str = "3/day"
+    # Shared test account shown to users when YouTube blocks indexing; read-only.
+    demo_account_email: str = ""
     log_level: str = "INFO"
 
     @property

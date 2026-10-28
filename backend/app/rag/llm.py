@@ -13,37 +13,44 @@ class LLMNotConfigured(RuntimeError):
     pass
 
 
-def _make(model: str, temperature: float, json_mode: bool = False) -> BaseChatModel:
+def _make(model: str, temperature: float, max_tokens: int, json_mode: bool = False) -> BaseChatModel:
     settings = get_settings()
     if not settings.groq_api_key:
         raise LLMNotConfigured("GROQ_API_KEY is not set")
     kwargs = {"response_format": {"type": "json_object"}} if json_mode else {}
+    # Only reasoning models accept reasoning_effort; others reject the parameter.
+    reasoning = {"reasoning_effort": settings.llm_reasoning_effort} if "gpt-oss" in model else {}
     return ChatGroq(
         model=model,
         api_key=settings.groq_api_key,
         temperature=temperature,
+        max_tokens=max_tokens,
         max_retries=3,
         timeout=60,
         model_kwargs=kwargs,
+        **reasoning,
     )
 
 
 @lru_cache
 def answer_llm() -> BaseChatModel:
-    """Larger model for answers and summary reduce."""
-    return _make(get_settings().groq_answer_model, 0.2)
+    """Larger model for answers."""
+    settings = get_settings()
+    return _make(settings.groq_answer_model, 0.2, settings.answer_max_tokens)
 
 
 @lru_cache
 def router_llm() -> BaseChatModel:
     """Small fast model for routing, grading and query rewriting (JSON output)."""
-    return _make(get_settings().groq_router_model, 0.0, json_mode=True)
+    settings = get_settings()
+    return _make(settings.groq_router_model, 0.0, settings.router_max_tokens, json_mode=True)
 
 
 @lru_cache
 def map_llm() -> BaseChatModel:
     """Small model for per-chapter summary 'map' calls (cheap on tokens)."""
-    return _make(get_settings().groq_router_model, 0.2, json_mode=True)
+    settings = get_settings()
+    return _make(settings.groq_router_model, 0.2, settings.summary_max_tokens, json_mode=True)
 
 
 def parse_json(text: str) -> dict:

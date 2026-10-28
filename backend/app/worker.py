@@ -148,7 +148,7 @@ async def run_job(job: dict) -> None:
     )
     if counts["ready"] == 0:
         error = (
-            "YouTube blocked caption requests from the server. Try again later."
+            "YouTube is blocking caption downloads from our server, so these videos couldn't be indexed."
             if blocked
             else "None of the videos have usable captions."
         )

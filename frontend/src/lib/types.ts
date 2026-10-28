@@ -44,6 +44,7 @@ export interface Collection {
 export interface CollectionDetail extends Collection {
   videos: Video[];
   job: Job | null;
+  youtube_blocked?: boolean;
 }
 
 export interface Citation {

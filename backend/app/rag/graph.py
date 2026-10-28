@@ -6,7 +6,8 @@
       │                                                         │
       │                          retrieve ◄── rewrite ◄─bad citations (once)
       ├──summary──► summary ─► finalize
-      └──chitchat─► chitchat ─► finalize
+      ├──chitchat─► chitchat ─► finalize
+      └──off_topic─► off_topic ─► finalize   (fixed reply, no LLM call)
 
 Answer tokens stream to the client while generating; if verification changes the
 answer, the final event carries the corrected text that replaces the stream.
@@ -74,7 +75,7 @@ async def route(state: QAState, config: RunnableConfig) -> QAState:
     await _emit(config)("status", {"stage": "routing", "text": "Understanding your question"})
     prompt = f"Conversation so far:\n{_history_text(state.get('history', [])) or '(none)'}\n\nLatest message: {state['question']}"
     data = await llms.ajson(llms.router_llm(), [SystemMessage(ROUTER_SYSTEM), HumanMessage(prompt)])
-    intent = data.get("intent") if data.get("intent") in ("qa", "summary", "chitchat") else "qa"
+    intent = data.get("intent") if data.get("intent") in ("qa", "summary", "chitchat", "off_topic") else "qa"
     num = data.get("video_number")
     return {
         "intent": intent,
@@ -254,6 +255,13 @@ async def chitchat(state: QAState, config: RunnableConfig) -> QAState:
     }
 
 
+async def off_topic(state: QAState, config: RunnableConfig) -> QAState:
+    return {
+        "answer": "I can only answer questions about what's in these videos, so I can't write code, essays "
+        "or other content for you. Try asking where a topic is explained, or what the video says about it."
+    }
+
+
 async def finalize(state: QAState, config: RunnableConfig) -> QAState:
     cited = {c["video_id"] for c in state.get("citations", [])}
     passages = state.get("passages", [])
@@ -285,11 +293,14 @@ def build_graph():
     g.add_node("not_covered", not_covered)
     g.add_node("summary", summary)
     g.add_node("chitchat", chitchat)
+    g.add_node("off_topic", off_topic)
     g.add_node("finalize", finalize)
 
     g.set_entry_point("route")
     g.add_conditional_edges(
-        "route", lambda s: s["intent"], {"qa": "retrieve", "summary": "summary", "chitchat": "chitchat"}
+        "route",
+        lambda s: s["intent"],
+        {"qa": "retrieve", "summary": "summary", "chitchat": "chitchat", "off_topic": "off_topic"},
     )
     g.add_edge("retrieve", "grade")
     g.add_conditional_edges("grade", lambda s: "not_covered" if s.get("not_covered") else "generate")
@@ -299,6 +310,7 @@ def build_graph():
     g.add_edge("not_covered", "finalize")
     g.add_edge("summary", "finalize")
     g.add_edge("chitchat", "finalize")
+    g.add_edge("off_topic", "finalize")
     g.add_edge("finalize", END)
     return g.compile()
 

@@ -9,6 +9,7 @@ import { Player, type PlayerHandle } from "@/components/app/Player";
 import { STAGE_LABEL, StatusBadge } from "@/components/app/StatusBadge";
 import { SummaryView } from "@/components/app/SummaryView";
 import { VideoList } from "@/components/app/VideoList";
+import { YoutubeBlockedNotice } from "@/components/app/YoutubeBlockedNotice";
 import { Button } from "@/components/ui/button";
 import { Progress, Skeleton, Spinner } from "@/components/ui/primitives";
 import {
@@ -267,7 +268,11 @@ export default function Workspace() {
         </div>
       )}
 
-      {(data.status === "failed" || failedCount > 0) && !indexing && (
+      {data.youtube_blocked && !indexing && (
+        <YoutubeBlockedNotice onRetry={() => retry.mutate()} retrying={retry.isPending} />
+      )}
+
+      {(data.status === "failed" || failedCount > 0) && !indexing && !data.youtube_blocked && (
         <div className="flex shrink-0 flex-wrap items-center gap-3 border-b bg-destructive/5 px-4 py-2.5 text-sm">
           <AlertTriangle className="h-4 w-4 text-destructive" />
           <span className="flex-1">

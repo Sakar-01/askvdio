@@ -104,7 +104,7 @@ async def generate_summary(video_id: str) -> dict:
     outline = "\n".join(
         f"{c['title']} ({fmt_time(c['start_s'])}): " + " ".join(p["text"] for p in c["points"]) for c in chapters
     )
-    reduce_llm = llms._make(get_settings().groq_answer_model, 0.2, json_mode=True)
+    reduce_llm = llms._make(get_settings().groq_answer_model, 0.2, get_settings().summary_max_tokens, json_mode=True)
     reduced = await llms.ajson(
         reduce_llm,
         [SystemMessage(SUMMARY_REDUCE_SYSTEM), HumanMessage(f'Video title: {video["title"]}\n\n{outline}')],

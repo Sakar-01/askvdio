@@ -52,3 +52,18 @@ async def get_current_user(
     except jwt.PyJWTError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"Invalid token: {exc}") from exc
     return CurrentUser(id=claims["sub"], email=claims.get("email"))
+
+
+async def get_writable_user(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    """Like get_current_user, but rejects the shared test account for changes that would affect
+    everyone using it (adding/deleting videos, API keys). It can still ask questions."""
+    demo = get_settings().demo_account_email.strip().lower()
+    if demo and (user.email or "").lower() == demo:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "demo_read_only",
+                "message": "The test account is read-only. Sign up with your own email to add videos.",
+            },
+        )
+    return user

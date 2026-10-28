@@ -3,9 +3,10 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from app import db
-from app.auth import CurrentUser, get_current_user
+from app.auth import CurrentUser, get_current_user, get_writable_user
 from app.rag.streaming import sse_answer
 from app.services import limits
+from app.services.transcripts import BLOCKED_REASON
 from app.services.youtube import YouTubeError, fetch_collection_meta
 from app.worker import enqueue
 
@@ -39,7 +40,7 @@ async def _meta_or_400(url: str):
 
 
 @router.post("/preview")
-async def preview(body: UrlIn, user: CurrentUser = Depends(get_current_user)):
+async def preview(body: UrlIn, user: CurrentUser = Depends(get_writable_user)):
     meta = await _meta_or_400(body.url)
     limit_error = None
     try:
@@ -63,7 +64,7 @@ async def preview(body: UrlIn, user: CurrentUser = Depends(get_current_user)):
 
 
 @router.post("", status_code=201)
-async def create(body: UrlIn, user: CurrentUser = Depends(get_current_user)):
+async def create(body: UrlIn, user: CurrentUser = Depends(get_writable_user)):
     meta = await _meta_or_400(body.url)
     await limits.check_new_collection(user.id, meta.total_seconds)
     if meta.youtube_playlist_id:
@@ -144,7 +145,8 @@ async def collection_detail(collection: dict) -> dict:
            where collection_id = %s order by created_at desc limit 1""",
         (collection["id"],),
     )
-    return {**collection, "videos": videos, "job": job}
+    blocked = any(v["status"] == "failed" and v["skip_reason"] == BLOCKED_REASON for v in videos)
+    return {**collection, "videos": videos, "job": job, "youtube_blocked": blocked}
 
 
 @router.get("/{collection_id}")
@@ -153,13 +155,13 @@ async def get_collection(collection_id: str, user: CurrentUser = Depends(get_cur
 
 
 @router.delete("/{collection_id}", status_code=204)
-async def delete_collection(collection_id: str, user: CurrentUser = Depends(get_current_user)):
+async def delete_collection(collection_id: str, user: CurrentUser = Depends(get_writable_user)):
     await get_owned_collection(collection_id, user.id)
     await db.execute("delete from collections where id = %s", (collection_id,))
 
 
 @router.post("/{collection_id}/retry", status_code=202)
-async def retry_indexing(collection_id: str, user: CurrentUser = Depends(get_current_user)):
+async def retry_indexing(collection_id: str, user: CurrentUser = Depends(get_writable_user)):
     """Re-queue videos that failed (e.g. YouTube temporarily blocked captions)."""
     await get_owned_collection(collection_id, user.id)
     await db.execute(
