@@ -12,4 +12,5 @@ langchain-groq>=0.2
 langgraph>=0.2
 fastembed>=0.4
 youtube-transcript-api>=1.1
+mcp>=2.3,<3
 numpy>=1.26
