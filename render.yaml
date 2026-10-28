@@ -27,3 +27,12 @@ services:
         sync: false
       - key: CORS_ORIGINS
         sync: false
+      - key: GROQ_ANSWER_MODEL
+        value: openai/gpt-oss-120b
+      - key: GROQ_ROUTER_MODEL
+        value: openai/gpt-oss-20b
+      # false on the free 512 MB plan (indexing needs ~1.3 GB); set true on 2 GB+
+      - key: RUN_WORKER
+        value: "false"
+      - key: LOG_LEVEL
+        value: INFO

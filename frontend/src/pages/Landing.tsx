@@ -66,7 +66,7 @@ export default function Landing() {
       <Navbar />
       <main id="main">
         <Hero />
-        <TryIt />
+        {/* <TryIt /> */}
         <ProblemSolution />
         <Features />
         <UseCases />
