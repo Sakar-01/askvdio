@@ -10,6 +10,9 @@ from app.rag.retrieval import Passage
 CITATION = re.compile(r"\[v(\d+)@(\d+)\]")
 # Models sometimes group tokens: [v3@754, v3@790] or [v3@754; v4@12]
 _GROUPED = re.compile(r"\[(v\d+@\d+(?:\s*[,;]\s*v\d+@\d+)+)\]")
+# ...or as ranges: [v1@100-v1@160], [v1@100–160], [v1@100 to 160]. Any hyphen or dash, ASCII or Unicode.
+_DASHES = "-" + "".join(map(chr, range(0x2010, 0x2016)))
+_RANGE = re.compile(rf"\[v(\d+)@(\d+)\s*(?:[{_DASHES}]|to)\s*(?:v(\d+)@)?(\d+)\]")
 _SENTENCE = re.compile(r"(?<=[.!?\]])\s+(?=[A-Z0-9*\-\"'(])")
 
 
@@ -25,6 +28,7 @@ class Citation:
 
 
 def normalize_tokens(text: str) -> str:
+    text = _RANGE.sub(lambda m: f"[v{m[1]}@{m[2]}] [v{m[3] or m[1]}@{m[4]}]", text)
     return _GROUPED.sub(lambda m: "".join(f"[{t.strip()}]" for t in re.split(r"[,;]", m.group(1))), text)
 
 

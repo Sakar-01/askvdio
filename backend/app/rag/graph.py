@@ -13,6 +13,7 @@ Answer tokens stream to the client while generating; if verification changes the
 answer, the final event carries the corrected text that replaces the stream.
 """
 
+import re
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any, TypedDict
@@ -24,8 +25,14 @@ from langgraph.graph import END, StateGraph
 from app.config import get_settings
 from app.rag import citations as cit
 from app.rag import llm as llms
-from app.rag.prompts import ANSWER_SYSTEM, GRADER_SYSTEM, REWRITE_SYSTEM, ROUTER_SYSTEM
-from app.rag.retrieval import Passage, format_context, retrieve
+from app.rag.prompts import (
+    ANSWER_SYSTEM,
+    GRADER_SYSTEM,
+    REWRITE_SYSTEM,
+    ROUTER_SYSTEM,
+    ROUTER_TRANSCRIPT_HINT,
+)
+from app.rag.retrieval import Passage, format_context, is_mostly_latin, keyword_query, retrieve, transcript_profile
 from app.rag.summarize import SummaryUnavailable, generate_summary, get_cached, summary_to_markdown
 
 Emit = Callable[[str, dict], Awaitable[None]]
@@ -39,6 +46,7 @@ class QAState(TypedDict, total=False):
     selected_video_id: str | None
     intent: str
     query: str
+    transcript_query: str  # query in the transcript's language (non-Latin transcripts only)
     video_number: int | None
     candidates: list[Passage]  # everything retrieved (for "closest topic")
     passages: list[Passage]  # what the answer is grounded in
@@ -69,17 +77,25 @@ def _history_text(history: list[dict], limit: int = 6) -> str:
     return "\n".join(f"{m['role']}: {m['content'][:500]}" for m in history[-limit:])
 
 
+def _keywords(value: Any) -> str:
+    words = value if isinstance(value, list) else str(value or "").split()
+    return " ".join(str(w).strip() for w in words[:8] if str(w).strip())
+
+
 async def route(state: QAState, config: RunnableConfig) -> QAState:
     if _opts(config).get("skip_route"):
         return {"intent": "qa", "query": state["question"], "video_number": None}
     await _emit(config)("status", {"stage": "routing", "text": "Understanding your question"})
     prompt = f"Conversation so far:\n{_history_text(state.get('history', [])) or '(none)'}\n\nLatest message: {state['question']}"
-    data = await llms.ajson(llms.router_llm(), [SystemMessage(ROUTER_SYSTEM), HumanMessage(prompt)])
+    profile = await transcript_profile(state["collection_id"])
+    system = ROUTER_SYSTEM + (ROUTER_TRANSCRIPT_HINT.format(sample=profile.sample) if profile.non_latin else "")
+    data = await llms.ajson(llms.router_llm(), [SystemMessage(system), HumanMessage(prompt)])
     intent = data.get("intent") if data.get("intent") in ("qa", "summary", "chitchat", "off_topic") else "qa"
     num = data.get("video_number")
     return {
         "intent": intent,
         "query": str(data.get("query") or state["question"]),
+        "transcript_query": _keywords(data.get("transcript_keywords")) if profile.non_latin else "",
         "video_number": int(num) if isinstance(num, (int, float)) else None,
     }
 
@@ -91,23 +107,39 @@ async def retrieve_node(state: QAState, config: RunnableConfig) -> QAState:
         "status", {"stage": "retrieving", "text": f"Searching {n} video{'s' if n != 1 else ''}"}
     )
     t0 = time.perf_counter()
-    passages = await retrieve(
-        state["collection_id"],
-        state["query"],
-        mode=opts.get("mode"),
-        top_k=opts.get("top_k"),
-        merge=opts.get("merge"),
-    )
+    profile = await transcript_profile(state["collection_id"])
+    # English embeddings can't read non-Latin transcripts, so search those by keyword only.
+    mode = opts.get("mode") or ("keyword" if profile.non_latin else None)
+    kwargs = {"top_k": opts.get("top_k"), "merge": opts.get("merge"), "alt_query": state.get("transcript_query")}
+    passages = await retrieve(state["collection_id"], state["query"], mode=mode, **kwargs)
+    if not passages and mode == "keyword":
+        # Nothing matched by keyword; still fetch the nearest chunks so "closest topic" has something.
+        passages = await retrieve(state["collection_id"], state["query"], mode="hybrid", **kwargs)
     timings = {**state.get("timings", {}), "retrieve_ms": int((time.perf_counter() - t0) * 1000)}
     return {"candidates": passages, "passages": passages, "timings": timings}
+
+
+_NOT_A_TOPIC = re.compile(r"\b(not|no|none|missing|excerpts?|passages?|provided|transcripts?)\b", re.I)
+
+
+def _clean_topic(topic: str) -> str:
+    """The grader sometimes writes a note ("X not present in the excerpts") instead of a topic."""
+    topic = topic.strip().strip(".\"'")
+    if not topic or len(topic.split()) > 8 or _NOT_A_TOPIC.search(topic):
+        return ""
+    return topic
 
 
 async def grade(state: QAState, config: RunnableConfig) -> QAState:
     passages = state.get("passages", [])
     settings = get_settings()
-    if not passages or max(p.similarity for p in passages) < settings.min_similarity:
+    if not passages or not any(p.similarity >= settings.min_similarity or p.keyword_hit for p in passages):
         return {"not_covered": True, "passages": []}
     if _opts(config).get("skip_grade"):
+        return {"not_covered": False}
+    if (await transcript_profile(state["collection_id"])).non_latin:
+        # The small grader model is unreliable on non-Latin transcripts (e.g. Hindi); the answer model
+        # reads them better and replies NOT_COVERED itself when the passages don't answer the question.
         return {"not_covered": False}
     numbered = "\n\n".join(f"[{i}] (Video {p.position}) {p.text[:1200]}" for i, p in enumerate(passages, 1))
     data = await llms.ajson(
@@ -116,7 +148,7 @@ async def grade(state: QAState, config: RunnableConfig) -> QAState:
     )
     keep = {int(i) for i in data.get("relevant", []) if str(i).isdigit()}
     relevant = [p for i, p in enumerate(passages, 1) if i in keep]
-    closest = str(data.get("closest_topic") or "")
+    closest = _clean_topic(str(data.get("closest_topic") or ""))
     if not relevant:
         return {"not_covered": True, "passages": [], "closest_topic": closest}
     return {"not_covered": False, "passages": relevant, "closest_topic": closest}
@@ -131,7 +163,15 @@ async def generate(state: QAState, config: RunnableConfig) -> QAState:
     messages = [
         SystemMessage(ANSWER_SYSTEM),
         *history,
-        HumanMessage(f"Video excerpts:\n\n{format_context(state['passages'])}\n\nQuestion: {state['question']}"),
+        HumanMessage(
+            f"Video excerpts:\n\n{format_context(state['passages'])}\n\nQuestion: {state['question']}\n\n"
+            # Stated in code: with a non-English video the model otherwise drifts into the video's language.
+            + (
+                "(Write your answer in English, even though the video is in another language.)"
+                if is_mostly_latin(state["question"]) and (await transcript_profile(state["collection_id"])).non_latin
+                else "(Write your answer in the same language as the question above.)"
+            )
+        ),
     ]
     text, buffer, streaming, total = "", "", None, None
     t0 = time.perf_counter()
@@ -166,8 +206,8 @@ async def generate(state: QAState, config: RunnableConfig) -> QAState:
 async def verify(state: QAState, config: RunnableConfig) -> QAState:
     text = cit.normalize_tokens(state["answer"])
     if text.lstrip().startswith("NOT_COVERED"):
-        closest = text.split(":", 1)[1].strip() if ":" in text else ""
-        if closest.lower() in ("nothing", "none", "n/a", ""):
+        closest = _clean_topic(text.split(":", 1)[1].split("\n")[0] if ":" in text else "")
+        if not closest:
             closest = state.get("closest_topic", "")
         return {"not_covered": True, "closest_topic": closest, "answer": ""}
 
@@ -203,12 +243,20 @@ async def rewrite(state: QAState, config: RunnableConfig) -> QAState:
     return {"query": str(data.get("query") or state["query"])}
 
 
+def _echoes_question(topic: str, question: str) -> bool:
+    words = {w for w in keyword_query(topic).split(" or ") if w}
+    asked = set(keyword_query(question).split(" or "))
+    return bool(words) and len(words & asked) / len(words) >= 0.5
+
+
 async def not_covered(state: QAState, config: RunnableConfig) -> QAState:
     scope = "playlist" if len(state.get("videos", [])) > 1 else "video"
     text = f"This isn't covered in this {scope}."
     citations: list[dict] = []
     candidates = state.get("candidates", [])
     closest = state.get("closest_topic", "").strip().rstrip(".")
+    if _echoes_question(closest, f"{state.get('question', '')} {state.get('query', '')}"):
+        closest = ""  # "closest topic: Kubernetes" for a Kubernetes question wrongly suggests it is covered
     if closest and candidates:
         top = candidates[0]
         token = f"[v{top.position}@{int(top.start_s)}]"
