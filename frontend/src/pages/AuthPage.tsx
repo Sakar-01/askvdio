@@ -80,7 +80,7 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
                   Supabase isn't configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in frontend/.env.
                 </p>
               )}
-
+{/* <a href=""></a> */}
               {/* <Button variant="outline" className="mt-6 w-full" onClick={google} type="button">
                 <GoogleIcon /> Continue with Google
               </Button> */}
