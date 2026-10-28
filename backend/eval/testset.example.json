@@ -1,0 +1,37 @@
+{
+  "_comment": "Copy to testset.json. 'collections' maps a short key to a collection id already indexed in your database. Types: where | explain | cross | absent. video_position is the 1-based position in the playlist; t is the true moment in seconds. 'reference' is a one-line note of the correct answer for the LLM judge.",
+  "collections": {
+    "lectures": "00000000-0000-0000-0000-000000000000",
+    "podcast": "00000000-0000-0000-0000-000000000000",
+    "talks": "00000000-0000-0000-0000-000000000000"
+  },
+  "questions": [
+    {
+      "id": "lec-01",
+      "collection": "lectures",
+      "type": "where",
+      "question": "Where is backpropagation first explained?",
+      "video_position": 3,
+      "t": 754,
+      "reference": "Video 3 around 12:34, where the chain rule is applied layer by layer."
+    },
+    {
+      "id": "lec-02",
+      "collection": "lectures",
+      "type": "explain",
+      "question": "Why do we use a cost function?",
+      "video_position": 2,
+      "t": 410,
+      "reference": "To measure how badly the network performs so it can be minimized."
+    },
+    {
+      "id": "lec-absent-01",
+      "collection": "lectures",
+      "type": "absent",
+      "question": "How do I make sourdough bread?",
+      "video_position": null,
+      "t": null,
+      "reference": ""
+    }
+  ]
+}
