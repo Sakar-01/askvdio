@@ -1,7 +1,7 @@
 import { ArrowLeft, MailCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
-import { GoogleIcon, Logo, ThemeToggle } from "@/components/common";
+import {  Logo, ThemeToggle } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Spinner } from "@/components/ui/primitives";
 import { useAuth } from "@/lib/auth";
