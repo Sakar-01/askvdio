@@ -81,9 +81,9 @@ export default function AuthPage({ mode }: { mode: "login" | "signup" }) {
                 </p>
               )}
 
-              <Button variant="outline" className="mt-6 w-full" onClick={google} type="button">
+              {/* <Button variant="outline" className="mt-6 w-full" onClick={google} type="button">
                 <GoogleIcon /> Continue with Google
-              </Button>
+              </Button> */}
               <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
                 <div className="h-px flex-1 bg-border" /> or <div className="h-px flex-1 bg-border" />
               </div>
