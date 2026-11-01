@@ -10,11 +10,14 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ---------- messaging ----------
-  const send = (msg) =>
-    chrome.runtime.sendMessage(msg).catch(() => ({
-      ok: false,
-      message: "The extension was updated. Reload this YouTube tab and try again.",
-    }));
+  // async + try: after an extension reload, sendMessage throws right away instead of rejecting.
+  const send = async (msg) => {
+    try {
+      return await chrome.runtime.sendMessage(msg);
+    } catch {
+      return { ok: false, message: "The extension lost its connection. Reload this YouTube tab and try again." };
+    }
+  };
 
   let seq = 0;
   const pending = new Map();
@@ -198,18 +201,29 @@
 
   async function connectedState() {
     setJob({ state: "working", message: "Connecting to AskVdio…" });
-    const waking = setTimeout(
-      () => setJob({ state: "working", message: "Waking up AskVdio's free server. This can take about a minute…" }),
+    const slow = setTimeout(
+      () => setJob({ state: "working", message: "Still waiting for AskVdio. If its free server was asleep, this can take about a minute…" }),
       5000,
     );
-    const state = await send({ type: "state" });
-    clearTimeout(waking);
+    const state = await Promise.race([
+      send({ type: "state" }),
+      sleep(100000).then(() => ({ ok: false, message: "AskVdio didn't answer. Reload this YouTube tab and try again." })),
+    ]);
+    clearTimeout(slow);
+    if (state?.ok === false) {
+      setJob({ state: "error", message: state.message });
+      return null;
+    }
     if (!state?.connected) {
       setJob({ state: "error", message: "Connect the extension first: open the AskVdio popup and click Connect.", connect: true });
       return null;
     }
     if (state.usageError?.status === 401) {
       setJob({ state: "error", message: state.usageError.message, connect: true });
+      return null;
+    }
+    if (state.usageError && [0, 502, 503, 504].includes(state.usageError.status)) {
+      setJob({ state: "error", message: `${state.usageError.message} (Server: ${state.apiUrl})` });
       return null;
     }
     return state;
