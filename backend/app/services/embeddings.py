@@ -17,7 +17,9 @@ def _model() -> TextEmbedding:
     return TextEmbedding(get_settings().embedding_model)
 
 
-def embed_passages(texts: list[str], batch_size: int = 32) -> np.ndarray:
+# Small batches: ONNX keeps its peak buffers, and batch 32 on a 2-hour video peaked at ~730 MB
+# (Render free has 512 MB). Batch 4 peaks at ~335 MB with about the same speed.
+def embed_passages(texts: list[str], batch_size: int = 4) -> np.ndarray:
     if not texts:
         return np.zeros((0, get_settings().embedding_dim), dtype=np.float32)
     with _lock:  # keep peak RAM predictable on a 512 MB instance

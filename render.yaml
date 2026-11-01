@@ -32,3 +32,6 @@ services:
         value: openai/gpt-oss-20b
       - key: LOG_LEVEL
         value: INFO
+      # Fewer glibc malloc arenas = less fragmented RAM on the 512 MB instance
+      - key: MALLOC_ARENA_MAX
+        value: "2"

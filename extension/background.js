@@ -36,6 +36,14 @@ async function api(path, init = {}) {
     /* empty body */
   }
   if (res.ok) return { ok: true, data: body };
+  if ([502, 503, 504].includes(res.status)) {
+    return {
+      ok: false,
+      status: res.status,
+      code: "server_unavailable",
+      message: "AskVdio's free server restarted or is waking up. Wait a minute and try again.",
+    };
+  }
   const detail = body?.detail;
   const message =
     typeof detail === "string"
