@@ -95,7 +95,8 @@ async function handle(msg, sender) {
     }
     case "disconnect":
       if (sender.tab && !fromAppPage(sender)) return { ok: false };
-      await chrome.storage.local.set({ key: null, email: null });
+      // Forget the app/API URLs too, so the next connect starts from production.
+      await chrome.storage.local.remove(["key", "email", "apiUrl", "appUrl"]);
       return { ok: true };
     case "status":
       return { connected: Boolean((await getConfig()).key), version: chrome.runtime.getManifest().version };

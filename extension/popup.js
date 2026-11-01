@@ -78,7 +78,7 @@ async function load() {
 }
 
 $("connect-btn").addEventListener("click", async () => {
-  const appUrl = state?.appUrl || "http://localhost:5173";
+  const appUrl = state?.appUrl || "https://askvdio.vercel.app";
   await chrome.tabs.create({ url: `${appUrl}/app/settings?connect=extension#extension` });
   window.close();
 });

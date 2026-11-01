@@ -1,9 +1,10 @@
-// Defaults until the web app connects the extension (the connect message carries the
-// real API and app URLs). If you deploy elsewhere, update these AND the matching
-// host_permissions / bridge "matches" in manifest.json.
+// Production URLs, used until the web app connects the extension. Connecting from a
+// local dev app (localhost:5173) replaces them with that app's URLs. If you deploy
+// elsewhere, update these AND the matching host_permissions / bridge "matches" in
+// manifest.json.
 export const DEFAULTS = {
-  apiUrl: "http://localhost:8000",
-  appUrl: "http://localhost:5173",
+  apiUrl: "https://askvdio-api.onrender.com",
+  appUrl: "https://askvdio.vercel.app",
 };
 
 // Pages allowed to hand the extension a key (must match the bridge content script).
