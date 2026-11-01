@@ -13,8 +13,10 @@ Manifest V3. Works in Chrome, Edge and Brave.
 
 ## Deploying somewhere other than the defaults
 
-The defaults are `http://localhost:8000` (API) and `http://localhost:5173` (app), plus
-`https://askvdio-api.onrender.com` and `https://askvdio.vercel.app`. If yours differ, edit:
+The extension starts pointed at production: `https://askvdio-api.onrender.com` (API) and
+`https://askvdio.vercel.app` (app). For local development, open `http://localhost:5173/app/settings` and click
+**Connect extension** there; the app sends its own URLs, so the extension switches to localhost until you
+disconnect. If your deployed URLs differ, edit:
 
 - `manifest.json`: `host_permissions` (your API URL) and the `bridge.js` `matches` (your app URL)
 - `config.js`: `DEFAULTS` and `APP_ORIGINS`
