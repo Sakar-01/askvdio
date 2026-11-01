@@ -21,20 +21,14 @@ services:
         sync: false
       - key: YOUTUBE_API_KEY
         sync: false
-      - key: TRANSCRIPT_PROXY_URL
-        sync: false
       - key: PUBLIC_API_URL
         sync: false
-      - key: CORS_ORIGINS
+      # Frontend URL + chrome-extension://<extension id>, comma-separated
+      - key: ALLOWED_ORIGINS
         sync: false
       - key: GROQ_ANSWER_MODEL
         value: openai/gpt-oss-120b
       - key: GROQ_ROUTER_MODEL
         value: openai/gpt-oss-20b
-      - key: RUN_WORKER
-        value: "true"
-      # Shared read-only test account offered when YouTube blocks indexing
-      - key: DEMO_ACCOUNT_EMAIL
-        value: test@gmail.com
       - key: LOG_LEVEL
         value: INFO

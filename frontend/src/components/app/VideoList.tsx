@@ -1,14 +1,6 @@
-import { AlertTriangle, CheckCircle2, ChevronDown, CircleDashed, Loader2, MinusCircle } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import type { Video } from "@/lib/types";
 import { cn, fmtTime } from "@/lib/utils";
-
-const STATUS_ICON = {
-  ready: <CheckCircle2 className="h-3.5 w-3.5 text-success" aria-label="Indexed" />,
-  processing: <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" aria-label="Indexing" />,
-  pending: <CircleDashed className="h-3.5 w-3.5 text-muted-foreground" aria-label="Queued" />,
-  skipped: <MinusCircle className="h-3.5 w-3.5 text-muted-foreground" aria-label="Skipped" />,
-  failed: <AlertTriangle className="h-3.5 w-3.5 text-destructive" aria-label="Failed" />,
-};
 
 export function VideoList({
   videos,
@@ -25,7 +17,6 @@ export function VideoList({
     <ul className="space-y-1 p-2">
       {videos.map((v) => {
         const selected = v.id === selectedId;
-        const disabled = v.status === "skipped" || v.status === "failed";
         return (
           <li key={v.id}>
             <button
@@ -34,7 +25,6 @@ export function VideoList({
               className={cn(
                 "flex w-full gap-2.5 rounded-lg p-2 text-left transition-colors hover:bg-accent",
                 selected && "bg-accent",
-                disabled && "opacity-60",
               )}
             >
               <div className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-md bg-muted">
@@ -50,19 +40,12 @@ export function VideoList({
                   <span className="mt-0.5 shrink-0 font-mono text-[11px] text-muted-foreground">{v.position}</span>
                   <span className="line-clamp-2 text-[13px] font-medium leading-snug">{v.title}</span>
                 </div>
-                <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                  {STATUS_ICON[v.status]}
-                  {v.skip_reason ? (
-                    <span className="line-clamp-1" title={v.skip_reason}>
-                      {v.skip_reason}
-                    </span>
-                  ) : v.chapters.length ? (
-                    <span className="flex items-center gap-0.5">
-                      {v.chapters.length} chapters
-                      <ChevronDown className={cn("h-3 w-3 transition-transform", selected && "rotate-180")} />
-                    </span>
-                  ) : null}
-                </div>
+                {v.chapters.length > 0 && (
+                  <div className="mt-1 flex items-center gap-0.5 text-[11px] text-muted-foreground">
+                    {v.chapters.length} chapters
+                    <ChevronDown className={cn("h-3 w-3 transition-transform", selected && "rotate-180")} />
+                  </div>
+                )}
               </div>
             </button>
             {selected && v.chapters.length > 0 && (

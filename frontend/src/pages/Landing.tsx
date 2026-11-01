@@ -1,20 +1,10 @@
-import { ArrowRight, PlayCircle } from "lucide-react";
+import { ArrowRight, Puzzle } from "lucide-react";
 import { Link } from "react-router-dom";
 import { HeroDemo } from "@/components/landing/HeroDemo";
 import { Navbar } from "@/components/landing/Navbar";
 import { Reveal } from "@/components/landing/Reveal";
-import {
-  Faq,
-  Features,
-  FinalCta,
-  Footer,
-  ForCreators,
-  HowItWorks,
-  Pricing,
-  ProblemSolution,
-  UseCases,
-} from "@/components/landing/Sections";
-// import { TryIt } from "@/components/landing/TryIt";
+import { Faq, Features, Footer, ForDevelopers, FreeLimits, GetExtension, HowItWorks } from "@/components/landing/Sections";
+import { TryIt } from "@/components/landing/TryIt";
 import { Button } from "@/components/ui/button";
 
 function Hero() {
@@ -30,21 +20,21 @@ function Hero() {
             Find the exact moment in any long video.
           </h1>
           <p className="mt-5 max-w-lg text-balance text-lg text-muted-foreground">
-            Paste a YouTube video or playlist, ask a question, and jump straight to the answer.
+            Ask a question, jump straight to the answer. Every answer links to the exact second it comes from.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button asChild size="lg">
-              <Link to="/signup">
-                Try it free <ArrowRight />
+              <Link to="/demo">
+                Try live demo <ArrowRight />
               </Link>
             </Button>
             <Button asChild size="lg" variant="outline">
-              <a href="#try">
-                <PlayCircle /> Watch demo
+              <a href="#extension">
+                <Puzzle /> Get the extension
               </a>
             </Button>
           </div>
-          <p className="mt-4 text-xs text-muted-foreground">Free plan · no card needed · works with any captioned video</p>
+          <p className="mt-4 text-xs text-muted-foreground">Free · no sign-up for the demo · works with any captioned video</p>
         </Reveal>
         <Reveal delay={0.15}>
           <HeroDemo />
@@ -66,15 +56,13 @@ export default function Landing() {
       <Navbar />
       <main id="main">
         <Hero />
-        {/* <TryIt /> */}
-        <ProblemSolution />
+        <TryIt />
         <Features />
-        <UseCases />
         <HowItWorks />
-        <ForCreators />
-        <Pricing />
+        <GetExtension />
+        <FreeLimits />
+        <ForDevelopers />
         <Faq />
-        <FinalCta />
       </main>
       <Footer />
     </>

@@ -3,8 +3,7 @@ import pytest
 
 from app.rag.citations import drop_invalid, extract, normalize_tokens
 from app.rag.retrieval import Passage, keyword_query, merge_adjacent
-from app.services.chunking import build_chunks, clean_text, merge_fragments
-from app.services.transcripts import Segment
+from app.services.chunking import Segment, build_chunks, clean_text, merge_fragments
 from app.services.youtube import YouTubeError, parse_chapters, parse_iso_duration, parse_youtube_url
 
 

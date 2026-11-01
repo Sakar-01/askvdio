@@ -24,10 +24,14 @@ def stubs(monkeypatch):
 
     async def ready_collections(user_id):
         assert user_id == "user-1"
-        return [{"id": "c1", "title": "Neural Networks", "video_count": 4, "total_seconds": 7200, "status": "ready"}]
+        return [{"id": "c1", "title": "Neural Networks", "video_count": 4, "total_seconds": 7200, "expires_at": None}]
+
+    async def videos(collection_id):
+        return [{"id": "v1", "position": 1, "title": "Intro", "youtube_video_id": "aaaaaaaaaaa", "duration_s": 600, "status": "ready"}]
 
     monkeypatch.setattr(api_keys, "user_for_key", user_for_key)
     monkeypatch.setattr(mcp_server, "_ready_collections", ready_collections)
+    monkeypatch.setattr(mcp_server, "_videos", videos)
 
 
 @asynccontextmanager
@@ -57,9 +61,9 @@ async def test_list_tools_and_call(stubs):
 
         r = await client.post("/mcp", json=rpc(2, "tools/list"), headers=h)
         names = {t["name"] for t in r.json()["result"]["tools"]}
-        assert names == {"list_collections", "find_moment", "ask_videos", "summarize_video"}
+        assert names == {"list_my_videos", "find_moment", "ask_videos", "summarize_video"}
 
-        r = await client.post("/mcp", json=rpc(3, "tools/call", {"name": "list_collections", "arguments": {}}), headers=h)
+        r = await client.post("/mcp", json=rpc(3, "tools/call", {"name": "list_my_videos", "arguments": {}}), headers=h)
         result = r.json()["result"]
         assert not result.get("isError"), result
         text = json.dumps(result)

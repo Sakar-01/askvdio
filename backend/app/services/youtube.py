@@ -1,4 +1,7 @@
-"""YouTube URL parsing and Data API v3 metadata (playlists, videos, chapters)."""
+"""YouTube URL parsing, chapter parsing, and optional Data API v3 metadata.
+
+The Data API (googleapis.com) is only used when YOUTUBE_API_KEY is set, to fill in
+details for pasted transcripts. Transcripts themselves never come from the server."""
 
 import re
 from dataclasses import dataclass, field
@@ -167,6 +170,22 @@ def _to_video_meta(vid: str, item: dict | None, fallback_title: str = "") -> Vid
     elif item.get("status", {}).get("privacyStatus") == "private":
         meta.skip_reason = "Video is private"
     return meta
+
+
+def thumbnail_for(youtube_video_id: str) -> str:
+    return f"https://i.ytimg.com/vi/{youtube_video_id}/hqdefault.jpg"
+
+
+async def fetch_video_meta(youtube_video_id: str) -> VideoMeta | None:
+    """Title, duration and chapters from the Data API, or None if no key is set or it fails."""
+    if not get_settings().youtube_api_key:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            item = (await _videos_details(client, [youtube_video_id])).get(youtube_video_id)
+    except (YouTubeError, httpx.HTTPError):
+        return None
+    return _to_video_meta(youtube_video_id, item) if item else None
 
 
 async def fetch_collection_meta(url: str, max_videos: int = 500) -> CollectionMeta:

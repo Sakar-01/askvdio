@@ -35,7 +35,10 @@ export default function AppLayout() {
         <Logo to="/app" />
         <nav className="ml-2 flex items-center gap-1">
           <NavLink to="/app" end className={navClass}>
-            Collections
+            Library
+          </NavLink>
+          <NavLink to="/demo" className={navClass}>
+            Demo
           </NavLink>
           <NavLink to="/app/settings" className={navClass}>
             Settings
@@ -57,10 +60,10 @@ export default function AppLayout() {
               </div>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => navigate("/app")}>
-                <LayoutGrid /> Collections
+                <LayoutGrid /> Library
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => navigate("/app/settings")}>
-                <SettingsIcon /> Settings & billing
+                <SettingsIcon /> Settings
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={logout}>

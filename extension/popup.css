@@ -1,0 +1,155 @@
+:root {
+  --primary: #4f46e5;
+  --fg: #111827;
+  --muted: #6b7280;
+  --border: #e5e7eb;
+  --bg: #ffffff;
+  --soft: #f3f4f6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --primary: #6366f1;
+    --fg: #f3f4f6;
+    --muted: #9ca3af;
+    --border: #374151;
+    --bg: #111827;
+    --soft: #1f2937;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  width: 320px;
+  margin: 0;
+  padding: 14px;
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+header .muted {
+  margin-left: auto;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+section {
+  margin-bottom: 12px;
+}
+p {
+  margin: 0 0 8px;
+}
+.muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+.title {
+  font-weight: 600;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+button {
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  border: 0;
+  border-radius: 8px;
+  padding: 9px 12px;
+  color: #fff;
+  background: var(--primary);
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+button.secondary {
+  background: var(--soft);
+  color: var(--fg);
+  border: 1px solid var(--border);
+}
+button.link {
+  background: none;
+  color: var(--muted);
+  padding: 0;
+  font-weight: 400;
+}
+input {
+  font: inherit;
+  width: 100%;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+}
+form {
+  display: flex;
+  gap: 6px;
+}
+details summary {
+  cursor: pointer;
+  color: var(--muted);
+  margin: 10px 0 6px;
+}
+.job {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--soft);
+}
+.job.error {
+  border-left: 3px solid #dc2626;
+}
+.job.done {
+  border-left: 3px solid #16a34a;
+}
+.job a,
+footer a {
+  color: var(--primary);
+  font-weight: 600;
+}
+.error {
+  color: #dc2626;
+}
+.usage {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.meter {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.bar {
+  height: 4px;
+  background: var(--soft);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+.bar > div {
+  height: 100%;
+  background: var(--primary);
+}
+footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+[hidden] {
+  display: none !important;
+}

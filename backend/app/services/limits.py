@@ -1,108 +1,114 @@
-"""Plan limit checks and monthly usage counters."""
+"""Daily free limits. Counters live in the usage table, keyed by user id, "ip:<addr>"
+for guests, or "global" for the shared AI cap. Days run midnight to midnight IST."""
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
 
 from app import db
-from app.config import PLAN_LIMITS
+from app.config import get_settings
+
+IST = timezone(timedelta(hours=5, minutes=30))
+GLOBAL = "global"
 
 
-def month_start() -> date:
-    return date.today().replace(day=1)
+def today() -> date:
+    return datetime.now(IST).date()
+
+
+def resets_at() -> datetime:
+    """Next midnight IST, when the daily counters start over."""
+    return datetime.combine(today() + timedelta(days=1), datetime.min.time(), IST)
+
+
+def guest_key(ip: str) -> str:
+    return f"ip:{ip}"
 
 
 class LimitExceeded(HTTPException):
-    def __init__(self, kind: str, limit: int, plan: str):
-        super().__init__(
-            status.HTTP_402_PAYMENT_REQUIRED,
-            detail={
-                "code": "plan_limit",
-                "kind": kind,
-                "limit": limit,
-                "plan": plan,
-                "message": _MESSAGES[kind].format(limit=limit),
-            },
-        )
+    def __init__(self, code: str, message: str, http_status: int = status.HTTP_429_TOO_MANY_REQUESTS):
+        super().__init__(http_status, detail={"code": code, "message": message})
 
 
-_MESSAGES = {
-    "playlists": "Your plan allows {limit} collections. Delete one or upgrade to add more.",
-    "video_hours": "Your plan allows {limit} hours of indexed video in total.",
-    "questions": "You've used all {limit} questions for this month.",
-    "summaries": "You've used all {limit} summaries for this month.",
-}
-
-
-async def get_plan(user_id: str) -> str:
-    row = await db.fetch_one("select plan from profiles where id = %s", (user_id,))
-    if row is None:
-        # Trigger normally creates it; be defensive for users created before the migration.
-        await db.execute("insert into profiles (id) values (%s) on conflict do nothing", (user_id,))
-        return "free"
-    return row["plan"]
+async def _row(key: str) -> dict:
+    row = await db.fetch_one(
+        "select videos_added, ai_answers from usage where user_or_ip = %s and day = %s", (key, today())
+    )
+    return row or {"videos_added": 0, "ai_answers": 0}
 
 
 async def get_usage(user_id: str) -> dict:
-    plan = await get_plan(user_id)
-    month = month_start()
-    row = await db.fetch_one(
-        "select questions, summaries from usage where user_id = %s and month = %s", (user_id, month)
-    )
-    totals = await db.fetch_one(
-        """select count(*)::int as playlists, coalesce(sum(total_seconds), 0)::int as video_seconds
-           from collections where user_id = %s""",
-        (user_id,),
-    )
+    settings = get_settings()
+    row = await _row(user_id)
     return {
-        "plan": plan,
-        "month": month.isoformat(),
-        "limits": PLAN_LIMITS[plan],
-        "used": {
-            "playlists": totals["playlists"],
-            "video_hours": round(totals["video_seconds"] / 3600, 2),
-            "questions": row["questions"] if row else 0,
-            "summaries": row["summaries"] if row else 0,
+        "day": today().isoformat(),
+        "resets_at": resets_at().isoformat(),
+        "limits": {
+            "videos_added": settings.videos_per_day,
+            "ai_answers": settings.user_ai_answers_per_day,
+            "max_video_seconds": settings.max_video_seconds,
+            "playlist_max_videos": settings.playlist_max_videos,
+            "video_ttl_days": settings.video_ttl_days,
         },
+        "used": {"videos_added": row["videos_added"], "ai_answers": row["ai_answers"]},
+        "ai_paused": not await global_ai_available(),
     }
 
 
-async def check_new_collection(user_id: str, extra_seconds: int) -> None:
-    usage = await get_usage(user_id)
-    limits, used, plan = usage["limits"], usage["used"], usage["plan"]
-    if limits["playlists"] is not None and used["playlists"] >= limits["playlists"]:
-        raise LimitExceeded("playlists", limits["playlists"], plan)
-    if limits["video_hours"] is not None and used["video_hours"] + extra_seconds / 3600 > limits["video_hours"]:
-        raise LimitExceeded("video_hours", limits["video_hours"], plan)
-
-
-async def check_and_count(user_id: str, kind: str) -> None:
-    """Atomically check the monthly counter for questions/summaries and increment it."""
-    assert kind in ("questions", "summaries")
-    plan = await get_plan(user_id)
-    limit = PLAN_LIMITS[plan][kind]
-    month = month_start()
-    await db.execute(
-        "insert into usage (user_id, month) values (%s, %s) on conflict do nothing", (user_id, month)
-    )
-    if limit is None:
-        await db.execute(
-            f"update usage set {kind} = {kind} + 1 where user_id = %s and month = %s", (user_id, month)
-        )
-        return
+async def _take(key: str, column: str, limit: int) -> bool:
+    """Atomically add 1 to today's counter if it is below the limit."""
+    assert column in ("videos_added", "ai_answers")
     row = await db.fetch_one(
-        f"""update usage set {kind} = {kind} + 1
-            where user_id = %s and month = %s and {kind} < %s
-            returning {kind}""",
-        (user_id, month, limit),
+        f"""insert into usage (user_or_ip, day, {column}) values (%s, %s, 1)
+            on conflict (user_or_ip, day) do update set {column} = usage.{column} + 1
+            where usage.{column} < %s
+            returning {column}""",
+        (key, today(), limit),
     )
-    if row is None:
-        raise LimitExceeded(kind, limit, plan)
+    return row is not None
 
 
-async def refund(user_id: str, kind: str) -> None:
-    """Undo a count when the request failed before producing anything."""
+async def _give_back(key: str, column: str) -> None:
     await db.execute(
-        f"update usage set {kind} = greatest({kind} - 1, 0) where user_id = %s and month = %s",
-        (user_id, month_start()),
+        f"update usage set {column} = greatest({column} - 1, 0) where user_or_ip = %s and day = %s",
+        (key, today()),
     )
+
+
+# ---- videos ----
+
+async def take_video(user_id: str) -> None:
+    limit = get_settings().videos_per_day
+    if not await _take(user_id, "videos_added", limit):
+        raise LimitExceeded("daily_video_limit", f"You've added {limit} videos today. Try again tomorrow.")
+
+
+async def refund_video(user_id: str) -> None:
+    await _give_back(user_id, "videos_added")
+
+
+# ---- AI answers ----
+
+async def global_ai_available() -> bool:
+    return (await _row(GLOBAL))["ai_answers"] < get_settings().global_ai_answers_per_day
+
+
+async def take_ai_answer(key: str, guest: bool = False) -> str | None:
+    """Reserve one AI answer for this user/guest. Returns None if allowed, otherwise the
+    reason AI answers are paused (the caller falls back to search-only results)."""
+    settings = get_settings()
+    limit = settings.guest_ai_answers_per_day if guest else settings.user_ai_answers_per_day
+    if not await _take(key, "ai_answers", limit):
+        if guest:
+            return f"You've used the {limit} free AI answers for today. Sign in for {settings.user_ai_answers_per_day} a day."
+        return f"You've used your {limit} AI answers for today."
+    if not await _take(GLOBAL, "ai_answers", settings.global_ai_answers_per_day):
+        await _give_back(key, "ai_answers")
+        return "AI answers are paused for everyone today because the free AI quota is nearly used up."
+    return None
+
+
+async def refund_ai_answer(key: str) -> None:
+    """Undo a reservation when the answer failed before producing anything."""
+    await _give_back(key, "ai_answers")
+    await _give_back(GLOBAL, "ai_answers")

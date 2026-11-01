@@ -2,12 +2,12 @@
 indexed videos. Served over streamable HTTP at /mcp and authenticated with a
 personal API key (Authorization: Bearer sk_askv_...), created in Settings.
 
-Tools: list_collections, find_moment, ask_videos, summarize_video.
+Tools: list_my_videos, find_moment, ask_videos, summarize_video. They use the
+same daily limits as the web app.
 """
 
 import re
 
-from fastapi import HTTPException
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
@@ -18,15 +18,16 @@ from mcp.server.transport_security import TransportSecuritySettings
 from app import db
 from app.config import get_settings
 from app.rag.citations import CITATION
-from app.rag.graph import answer_question
-from app.rag.retrieval import fmt_time, keyword_query, search
+from app.rag.graph import answer_question, search_moments
+from app.rag.retrieval import best_moment, fmt_time, search
 from app.rag.summarize import SummaryUnavailable, generate_summary, get_cached
 from app.services import api_keys, limits
 from app.services.embeddings import aembed_query
+from app.services.indexing import ACTIVE
 from app.services.youtube import YouTubeError, parse_youtube_url
 
 INSTRUCTIONS = """Search the user's indexed YouTube videos and playlists.
-Call list_collections first if you don't know which collection to use.
+Call list_my_videos first if you don't know which collection to use.
 Use find_moment to locate where something is said (cheap, no AI answer),
 ask_videos for a grounded answer with timestamp links, and summarize_video
 for a chapter-wise summary. Always show the timestamp links to the user."""
@@ -53,8 +54,8 @@ def yt_link(youtube_video_id: str, t: float) -> str:
 
 async def _ready_collections(user_id: str) -> list[dict]:
     return await db.fetch_all(
-        """select id, title, video_count, total_seconds, status from collections
-           where user_id = %s and status in ('ready', 'partial', 'indexing') order by created_at desc""",
+        f"""select id, title, video_count, total_seconds, expires_at from collections c
+            where user_id = %s and video_count > 0 and {ACTIVE} order by created_at desc""",
         (user_id,),
     )
 
@@ -62,7 +63,7 @@ async def _ready_collections(user_id: str) -> list[dict]:
 async def _resolve_collection(user_id: str, ref: str | None) -> dict:
     collections = await _ready_collections(user_id)
     if not collections:
-        raise ToolError("You have no indexed collections yet. Add a playlist in the web app first.")
+        raise ToolError("You have no indexed videos. Index one with the AskVdio browser extension first.")
     if not ref:
         if len(collections) == 1:
             return collections[0]
@@ -75,30 +76,16 @@ async def _resolve_collection(user_id: str, ref: str | None) -> dict:
     if len(matches) == 1:
         return matches[0]
     if not matches:
-        raise ToolError(f'No collection matches "{ref}". Call list_collections to see them.')
+        raise ToolError(f'No collection matches "{ref}". Call list_my_videos to see them.')
     raise ToolError(f'"{ref}" matches several collections: ' + "; ".join(f"{c['title']} (id {c['id']})" for c in matches))
 
 
 async def _videos(collection_id: str) -> list[dict]:
     return await db.fetch_all(
         """select id, position, title, youtube_video_id, duration_s, status
-           from videos where collection_id = %s order by position""",
+           from videos where collection_id = %s and status = 'ready' order by position""",
         (collection_id,),
     )
-
-
-def _best_moment(segments: list, query: str, fallback: float) -> tuple[float, str]:
-    """Pick the caption line inside a chunk that best matches the query terms."""
-    terms = set(keyword_query(query).split(" or "))
-    best, best_score = None, 0
-    for start, text in segments:
-        words = set(re.findall(r"[a-z0-9]+", text.lower()))
-        score = len(terms & words)
-        if score > best_score:
-            best, best_score = (float(start), text), score
-    if best:
-        return best
-    return fallback, segments[0][1] if segments else ""
 
 
 def _linkify(answer: str, videos: list[dict]) -> str:
@@ -115,9 +102,14 @@ def _linkify(answer: str, videos: list[dict]) -> str:
     return CITATION.sub(repl, answer)
 
 
-def _plan_error(exc: HTTPException) -> ToolError:
-    detail = exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}
-    return ToolError(detail.get("message", "Plan limit reached"))
+def _source_json(s: dict) -> dict:
+    return {
+        "video": f"{s['position']}. {s['title']}",
+        "time": fmt_time(s["moment_s"]),
+        "range": f"{fmt_time(s['start_s'])}-{fmt_time(s['end_s'])}",
+        "url": yt_link(s["youtube_video_id"], s["moment_s"]),
+        "snippet": s["text"][:400],
+    }
 
 
 def build_mcp() -> MCPServer:
@@ -134,34 +126,42 @@ def build_mcp() -> MCPServer:
         ),
     )
 
-    @mcp.tool(description="List the user's indexed video collections (playlists or single videos).")
-    async def list_collections() -> list[dict]:
-        rows = await _ready_collections(_user_id())
-        return [
-            {
-                "id": str(c["id"]),
-                "title": c["title"],
-                "videos": c["video_count"],
-                "hours": round(c["total_seconds"] / 3600, 1),
-                "status": c["status"],
-            }
-            for c in rows
-        ]
+    @mcp.tool(
+        description="List the user's indexed videos and playlists (collections), with their videos and when they "
+        "expire. Videos the user adds are kept for 2 days."
+    )
+    async def list_my_videos() -> list[dict]:
+        out = []
+        for c in await _ready_collections(_user_id()):
+            videos = await _videos(str(c["id"]))
+            out.append(
+                {
+                    "id": str(c["id"]),
+                    "title": c["title"],
+                    "hours": round(c["total_seconds"] / 3600, 1),
+                    "expires_at": c["expires_at"].isoformat() if c["expires_at"] else None,
+                    "videos": [
+                        {"position": v["position"], "title": v["title"], "url": yt_link(v["youtube_video_id"], 0)}
+                        for v in videos
+                    ],
+                }
+            )
+        return out
 
     @mcp.tool(
         description="Find the moments where a topic is discussed. Returns timestamps with YouTube links and the "
         "transcript snippet. Searches one collection, or all collections if none is given. No AI answer, no quota used."
     )
-    async def find_moment(query: str, collection: str | None = None, limit: int = 5) -> list[dict]:
+    async def find_moment(collection: str | None, query: str, limit: int = 5) -> list[dict]:
         user_id = _user_id()
         targets = [await _resolve_collection(user_id, collection)] if collection else await _ready_collections(user_id)
         if not targets:
-            raise ToolError("You have no indexed collections yet.")
+            raise ToolError("You have no indexed videos yet.")
         vec = await aembed_query(query)
         hits = []
         for c in targets[:20]:
             for row in await search(str(c["id"]), query, limit=max(limit, 5), vec=vec):
-                t, line = _best_moment(row["segments"] or [], query, float(row["start_s"]))
+                t, line = best_moment(row["segments"] or [], query, float(row["start_s"]))
                 hits.append(
                     {
                         "collection": c["title"],
@@ -178,38 +178,38 @@ def build_mcp() -> MCPServer:
 
     @mcp.tool(
         description="Ask a question about a collection's videos. Returns an answer grounded only in the transcripts, "
-        "with timestamp links, or says the topic isn't covered. Counts toward the user's monthly questions."
+        "with timestamp links, or says the topic isn't covered. Uses one of the user's daily AI answers; when they "
+        "are used up it returns only the matching moments (search_only)."
     )
-    async def ask_videos(question: str, collection: str | None = None) -> dict:
+    async def ask_videos(collection: str | None, question: str) -> dict:
         user_id = _user_id()
         c = await _resolve_collection(user_id, collection)
-        try:
-            await limits.check_and_count(user_id, "questions")
-        except HTTPException as exc:
-            raise _plan_error(exc) from exc
         videos = await _videos(str(c["id"]))
+        paused = await limits.take_ai_answer(user_id)
+        if paused:
+            result = await search_moments(str(c["id"]), question, videos)
+            return {
+                "collection": c["title"],
+                "search_only": True,
+                "note": f"{paused} AI answers return at midnight IST. Matching moments only:",
+                "not_covered": bool(result.get("not_covered")),
+                "moments": [_source_json(s) for s in result["sources"]],
+            }
         try:
             result = await answer_question(str(c["id"]), question, videos)
         except Exception:
-            await limits.refund(user_id, "questions")
+            await limits.refund_ai_answer(user_id)
             raise
         return {
             "collection": c["title"],
             "answer": _linkify(result.get("answer", ""), videos),
             "not_covered": bool(result.get("not_covered")),
-            "sources": [
-                {
-                    "video": f"{s['position']}. {s['title']}",
-                    "range": f"{fmt_time(s['start_s'])}-{fmt_time(s['end_s'])}",
-                    "url": yt_link(s["youtube_video_id"], s["start_s"]),
-                }
-                for s in result.get("sources", [])
-            ],
+            "sources": [_source_json(s) for s in result.get("sources", [])],
         }
 
     @mcp.tool(
         description="Chapter-wise summary of one video, each point with a timestamp link. `video` is a YouTube URL "
-        "or video id from one of the user's collections. Cached; a new summary counts toward the monthly limit."
+        "or video id from one of the user's collections. Cached; a new summary uses one daily AI answer."
     )
     async def summarize_video(video: str) -> str:
         user_id = _user_id()
@@ -218,24 +218,26 @@ def build_mcp() -> MCPServer:
         except YouTubeError:
             yt_id = video.strip()
         row = await db.fetch_one(
-            """select v.id, v.title, v.youtube_video_id from videos v join collections c on c.id = v.collection_id
-               where c.user_id = %s and (v.youtube_video_id = %s or v.id::text = %s) and v.status = 'ready'
-               order by v.created_at desc limit 1""",
+            f"""select v.id, v.title, v.youtube_video_id from videos v join collections c on c.id = v.collection_id
+                where c.user_id = %s and (v.youtube_video_id = %s or v.id::text = %s) and v.status = 'ready'
+                  and {ACTIVE}
+                order by v.created_at desc limit 1""",
             (user_id, yt_id, video.strip()),
         )
         if row is None:
-            raise ToolError("That video isn't in your indexed collections. Add it in the web app first.")
+            raise ToolError("That video isn't in your indexed videos (or it expired). Index it with the extension first.")
         summary = await get_cached(str(row["id"]))
         if summary is None:
-            try:
-                await limits.check_and_count(user_id, "summaries")
-            except HTTPException as exc:
-                raise _plan_error(exc) from exc
+            paused = await limits.take_ai_answer(user_id)
+            if paused:
+                raise ToolError(f"{paused} Summaries return at midnight IST.")
             try:
                 summary = await generate_summary(str(row["id"]))
-            except SummaryUnavailable as exc:
-                await limits.refund(user_id, "summaries")
-                raise ToolError(str(exc)) from exc
+            except Exception as exc:
+                await limits.refund_ai_answer(user_id)
+                if isinstance(exc, SummaryUnavailable):
+                    raise ToolError(str(exc)) from exc
+                raise
         ytid = row["youtube_video_id"]
         lines = [f"# {row['title']}", "", summary.get("overview", "")]
         if summary.get("key_takeaways"):

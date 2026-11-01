@@ -8,9 +8,8 @@ import { Button } from "../ui/button";
 
 const LINKS = [
   ["Features", "#features"],
-  ["Use cases", "#use-cases"],
   ["How it works", "#how-it-works"],
-  ["Pricing", "#pricing"],
+  ["Free limits", "#limits"],
   ["FAQ", "#faq"],
 ] as const;
 
@@ -58,7 +57,7 @@ export function Navbar() {
                 <Link to="/login">Log in</Link>
               </Button>
               <Button asChild size="sm" className="hidden sm:inline-flex">
-                <Link to="/signup">Get started free</Link>
+                <Link to="/demo">Try live demo</Link>
               </Button>
             </>
           )}
@@ -87,7 +86,7 @@ export function Navbar() {
                 <Link to="/login">Log in</Link>
               </Button>
               <Button asChild>
-                <Link to="/signup">Get started free</Link>
+                <Link to="/demo">Try live demo</Link>
               </Button>
             </div>
           )}

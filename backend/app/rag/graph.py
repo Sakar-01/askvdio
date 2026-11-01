@@ -9,8 +9,12 @@
       ├──chitchat─► chitchat ─► finalize
       └──off_topic─► off_topic ─► finalize   (fixed reply, no LLM call)
 
-Answer tokens stream to the client while generating; if verification changes the
-answer, the final event carries the corrected text that replaces the stream.
+Matching moments are sent to the client as soon as retrieval finishes, then answer
+tokens stream while generating; if verification changes the answer, the final event
+carries the corrected text that replaces the stream.
+
+search_moments() is the search-only mode used when AI answers are paused: the same
+retrieval with no Groq calls.
 """
 
 import re
@@ -32,7 +36,15 @@ from app.rag.prompts import (
     ROUTER_SYSTEM,
     ROUTER_TRANSCRIPT_HINT,
 )
-from app.rag.retrieval import Passage, format_context, is_mostly_latin, keyword_query, retrieve, transcript_profile
+from app.rag.retrieval import (
+    Passage,
+    format_context,
+    is_mostly_latin,
+    keyword_query,
+    retrieve,
+    to_sources,
+    transcript_profile,
+)
 from app.rag.summarize import SummaryUnavailable, generate_summary, get_cached, summary_to_markdown
 
 Emit = Callable[[str, dict], Awaitable[None]]
@@ -116,7 +128,15 @@ async def retrieve_node(state: QAState, config: RunnableConfig) -> QAState:
         # Nothing matched by keyword; still fetch the nearest chunks so "closest topic" has something.
         passages = await retrieve(state["collection_id"], state["query"], mode="hybrid", **kwargs)
     timings = {**state.get("timings", {}), "retrieve_ms": int((time.perf_counter() - t0) * 1000)}
+    relevant = _likely_relevant(passages)
+    if relevant and state.get("attempts", 0) == 0:
+        await _emit(config)("moments", {"sources": to_sources(relevant, state["question"])})
     return {"candidates": passages, "passages": passages, "timings": timings}
+
+
+def _likely_relevant(passages: list[Passage]) -> list[Passage]:
+    threshold = get_settings().min_similarity
+    return [p for p in passages if p.similarity >= threshold or p.keyword_hit]
 
 
 _NOT_A_TOPIC = re.compile(r"\b(not|no|none|missing|excerpts?|passages?|provided|transcripts?)\b", re.I)
@@ -132,8 +152,7 @@ def _clean_topic(topic: str) -> str:
 
 async def grade(state: QAState, config: RunnableConfig) -> QAState:
     passages = state.get("passages", [])
-    settings = get_settings()
-    if not passages or not any(p.similarity >= settings.min_similarity or p.keyword_hit for p in passages):
+    if not _likely_relevant(passages):
         return {"not_covered": True, "passages": []}
     if _opts(config).get("skip_grade"):
         return {"not_covered": False}
@@ -314,20 +333,7 @@ async def finalize(state: QAState, config: RunnableConfig) -> QAState:
     cited = {c["video_id"] for c in state.get("citations", [])}
     passages = state.get("passages", [])
     ordered = [p for p in passages if p.video_id in cited] + [p for p in passages if p.video_id not in cited]
-    sources = [
-        {
-            "video_id": p.video_id,
-            "youtube_video_id": p.youtube_video_id,
-            "position": p.position,
-            "title": p.title,
-            "chapter": p.chapter,
-            "start_s": p.start_s,
-            "end_s": p.end_s,
-            "text": p.text[:700],
-        }
-        for p in ordered
-    ]
-    return {"sources": sources}
+    return {"sources": to_sources(ordered, state.get("question", ""))}
 
 
 def build_graph():
@@ -396,3 +402,17 @@ async def answer_question(
     }
     config: RunnableConfig = {"configurable": {"emit": emit, "options": options or {}}, "recursion_limit": 20}
     return await get_graph().ainvoke(state, config)
+
+
+async def search_moments(collection_id: str, question: str, videos: list[dict]) -> QAState:
+    """Search-only answer: matching moments with snippets, no LLM call."""
+    profile = await transcript_profile(collection_id)
+    passages = await retrieve(collection_id, question, mode="keyword" if profile.non_latin else None, top_k=5)
+    relevant = _likely_relevant(passages)
+    return {
+        "answer": "",
+        "citations": [],
+        "sources": to_sources(relevant, question),
+        "not_covered": not relevant,
+        "tokens": 0,
+    }
