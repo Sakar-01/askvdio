@@ -133,14 +133,12 @@ def expiry() -> datetime:
 
 
 async def create_collection(
-    conn, *, user_id: str | None, title: str, playlist_id: str | None, source_url: str | None,
-    is_demo: bool = False, example_questions: list[str] | None = None,
+    conn, *, user_id: str | None, title: str, playlist_id: str | None, source_url: str | None
 ) -> dict:
     cur = await conn.execute(
-        """insert into collections (user_id, youtube_playlist_id, source_url, title, is_demo, expires_at,
-                                    example_questions, status)
-           values (%s, %s, %s, %s, %s, %s, %s, 'ready') returning *""",
-        (user_id, playlist_id, source_url, title[:300], is_demo, None if is_demo else expiry(), Jsonb(example_questions or [])),
+        """insert into collections (user_id, youtube_playlist_id, source_url, title, expires_at, status)
+           values (%s, %s, %s, %s, %s, 'ready') returning *""",
+        (user_id, playlist_id, source_url, title[:300], expiry()),
     )
     return await cur.fetchone()
 

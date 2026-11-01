@@ -459,7 +459,7 @@
     card.className = `card ${job.state}`;
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
     let html = esc(job.message || "");
-    if (job.link) html += ` · <a href="${esc(job.link)}" target="_blank" rel="noopener">Open in AskVdio</a>`;
+    if (job.link) html += ` · <a href="${esc(job.link)}" target="_blank" rel="noopener">View video and chat in AskVdio</a>`;
     if (job.details?.length) html += `<div class="muted">${job.details.slice(0, 4).map(esc).join("<br>")}</div>`;
     if (job.state === "working" && job.progress !== undefined) {
       html += `<div class="bar"><div style="width:${Math.round(job.progress * 100)}%"></div></div>`;

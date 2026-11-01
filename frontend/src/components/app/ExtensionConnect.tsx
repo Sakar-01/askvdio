@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { BRAND } from "@/lib/brand";
 import { connectExtension, disconnectExtension, useExtension } from "@/lib/extension";
 import { Button } from "../ui/button";
+import { ExtensionDownloadButton, ExtensionInstallSteps } from "./ExtensionInstall";
 import { Card, Spinner } from "../ui/primitives";
 
 /** Gives the browser extension a personal key so it can send transcripts as this user. */
@@ -70,20 +71,8 @@ export function ExtensionConnect() {
             </Button>
           ) : (
             <div className="mt-4 space-y-3 text-sm">
-              <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
-                <li>
-                  Download the <code>extension</code> folder from the{" "}
-                  <a href={BRAND.extensionUrl} target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">
-                    GitHub repo
-                  </a>
-                  .
-                </li>
-                <li>
-                  In Chrome, Edge or Brave open <code>chrome://extensions</code>, turn on <strong>Developer mode</strong>,
-                  click <strong>Load unpacked</strong> and pick the folder.
-                </li>
-                <li>Reload this page and click Connect.</li>
-              </ol>
+              <ExtensionDownloadButton />
+              <ExtensionInstallSteps />
             </div>
           )}
         </div>

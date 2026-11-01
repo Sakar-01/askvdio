@@ -66,13 +66,3 @@ async def get_current_user(
     return await _user_from(creds.credentials)
 
 
-async def get_optional_user(
-    creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
-) -> CurrentUser | None:
-    """For endpoints guests can use too (the demo library). A bad token counts as a guest."""
-    if creds is None:
-        return None
-    try:
-        return await _user_from(creds.credentials)
-    except HTTPException:
-        return None

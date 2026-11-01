@@ -39,7 +39,7 @@ function renderJob(job) {
   if (box.hidden) return;
   box.className = `job ${job.state}`;
   let html = esc(job.message || "");
-  if (job.link) html += `<br><a href="${esc(job.link)}" target="_blank">Open in AskVdio →</a>`;
+  if (job.link) html += `<br><a href="${esc(job.link)}" target="_blank">View video and chat in AskVdio →</a>`;
   if (job.paste && state) html += `<br><a href="${esc(state.appUrl)}/app" target="_blank">Paste transcript →</a>`;
   if (job.details?.length) html += `<p class="muted">${job.details.slice(0, 5).map(esc).join("<br>")}</p>`;
   box.innerHTML = html;

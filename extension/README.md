@@ -7,8 +7,10 @@ Manifest V3. Works in Chrome, Edge and Brave.
 
 ## Install (unpacked)
 
-1. `chrome://extensions` → turn on **Developer mode** → **Load unpacked** → pick this `extension/` folder.
-2. Open AskVdio → **Settings** → **Connect extension** (or click **Connect to AskVdio** in the popup).
+1. Download `askvdio-extension.zip` from the AskVdio site and unzip it (or use this `extension/` folder).
+   After changing files here, run `python scripts/package_extension.py` and commit the new zip.
+2. `chrome://extensions` → turn on **Developer mode** → **Load unpacked** → pick the folder.
+3. Open AskVdio → **Settings** → **Connect extension** (or click **Connect to AskVdio** in the popup).
    The app creates a personal key named "Browser extension" and hands it to the extension. You can revoke it in Settings.
 
 ## Deploying somewhere other than the defaults

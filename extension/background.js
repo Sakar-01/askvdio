@@ -84,7 +84,7 @@ async function importWithProgress(payload, onProgress) {
     ok: false,
     status: 502,
     code: "server_unavailable",
-    message: "AskVdio's free server restarted while indexing. Wait a minute and try again.",
+    message: "Lost the connection to AskVdio while indexing. Check your library in a few minutes before trying again.",
   };
 }
 

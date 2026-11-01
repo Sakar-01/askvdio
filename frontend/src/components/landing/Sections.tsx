@@ -2,7 +2,6 @@ import {
   ArrowRight,
   BookOpenText,
   Check,
-  Github,
   ListVideo,
   MonitorPlay,
   MousePointerClick,
@@ -16,6 +15,7 @@ import { Link } from "react-router-dom";
 import { API_URL } from "@/lib/api";
 import { BRAND } from "@/lib/brand";
 import { EVAL_RESULTS } from "@/lib/evalResults";
+import { ExtensionDownloadButton, ExtensionInstallSteps } from "../app/ExtensionInstall";
 import { Logo } from "../common";
 import { Button } from "../ui/button";
 import { Card } from "../ui/primitives";
@@ -93,17 +93,7 @@ export function HowItWorks() {
         </ol>
         <Reveal>
           <div className="mt-10 rounded-xl border bg-muted/30 p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="font-semibold">Under the hood</h3>
-              <a
-                href={BRAND.github}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
-              >
-                <Github className="h-4 w-4" /> Source on GitHub
-              </a>
-            </div>
+            <h3 className="font-semibold">Under the hood</h3>
             <ol className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
               {ARCHITECTURE.map(([name, text], i) => (
                 <li key={name} className="rounded-lg border bg-background p-3">
@@ -170,14 +160,13 @@ export function GetExtension() {
             )}
           </ul>
           <div className="mt-7 flex flex-wrap gap-3">
-            <Button asChild>
-              <a href={BRAND.extensionUrl} target="_blank" rel="noreferrer">
-                <Puzzle /> Install from GitHub
-              </a>
-            </Button>
+            <ExtensionDownloadButton />
             <Button asChild variant="outline">
               <Link to="/signup">Create a free account</Link>
             </Button>
+          </div>
+          <div className="mt-6">
+            <ExtensionInstallSteps />
           </div>
         </Reveal>
         <Reveal delay={0.1}>
@@ -189,13 +178,13 @@ export function GetExtension() {
 }
 
 /* ---------------- Free limits ---------------- */
-const LIMITS: [string, string, string][] = [
-  ["Add videos", "Demo library only", "Yes, with the extension or a pasted transcript"],
-  ["Video length", "-", "Up to 2 hours each"],
-  ["Videos added per day", "-", "5"],
-  ["Playlist size", "-", "Up to 10 videos per import"],
-  ["Videos kept for", "-", "2 days, then deleted"],
-  ["AI answers per day", "5", "30"],
+const LIMITS: [string, string][] = [
+  ["Add videos", "With the extension or a pasted transcript"],
+  ["Video length", "Up to 2 hours each"],
+  ["Videos added per day", "5"],
+  ["Playlist size", "Up to 10 videos per import"],
+  ["Videos kept for", "2 days, then deleted"],
+  ["AI answers per day", "30"],
 ];
 
 export function FreeLimits() {
@@ -213,18 +202,16 @@ export function FreeLimits() {
               <thead className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="px-4 py-3 font-medium" />
-                  <th className="px-4 py-3 font-medium">Without an account</th>
-                  <th className="px-4 py-3 font-medium">Signed in</th>
+                  <th className="px-4 py-3 font-medium">Free account</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {LIMITS.map(([label, guest, user]) => (
+                {LIMITS.map(([label, value]) => (
                   <tr key={label}>
                     <th scope="row" className="px-4 py-3 font-medium">
                       {label}
                     </th>
-                    <td className="px-4 py-3 text-muted-foreground">{guest}</td>
-                    <td className="px-4 py-3">{user}</td>
+                    <td className="px-4 py-3">{value}</td>
                   </tr>
                 ))}
               </tbody>
@@ -267,7 +254,7 @@ export function ForDevelopers() {
             <Card className="h-full overflow-hidden p-0">
               <div className="p-6 pb-3">
                 <h3 className="font-semibold">Evaluation</h3>
-                <p className="mt-1 text-sm text-muted-foreground">40 questions over 3 demo playlists.</p>
+                <p className="mt-1 text-sm text-muted-foreground">40 questions over 3 playlists.</p>
               </div>
               <table className="w-full text-left text-sm">
                 <thead className="border-y bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
@@ -303,7 +290,7 @@ const FAQS = [
   ],
   [
     "Why do my videos expire?",
-    "Everything runs on free tiers, so storage is tight. Videos you add are deleted 2 days after indexing, along with their chats. Re-indexing takes one click. The demo library is always available.",
+    "Everything runs on free tiers, so storage is tight. Videos you add are deleted 2 days after indexing, along with their chats. Re-indexing takes one click.",
   ],
   [
     "What about privacy?",
@@ -352,7 +339,6 @@ export function Footer() {
         <div>
           <h3 className="text-sm font-semibold">Product</h3>
           <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
-            <li><Link to="/demo" className="hover:text-foreground">Live demo</Link></li>
             <li><a href="#features" className="hover:text-foreground">Features</a></li>
             <li><a href="#limits" className="hover:text-foreground">Free limits</a></li>
             <li><a href="#faq" className="hover:text-foreground">FAQ</a></li>
@@ -368,11 +354,6 @@ export function Footer() {
         <div>
           <h3 className="text-sm font-semibold">Connect</h3>
           <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
-            <li>
-              <a href={BRAND.github} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 hover:text-foreground">
-                <Github className="h-4 w-4" /> GitHub
-              </a>
-            </li>
             <li><a href={`mailto:${BRAND.contact}`} className="hover:text-foreground">Contact</a></li>
           </ul>
         </div>

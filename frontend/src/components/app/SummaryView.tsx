@@ -55,12 +55,12 @@ function SummaryBody({ summary, video, onSeek }: { summary: SummaryContent; vide
   );
 }
 
-export function SummaryView({ video, onSeek, demo = false }: { video: Video | null; onSeek: SeekFn; demo?: boolean }) {
+export function SummaryView({ video, onSeek }: { video: Video | null; onSeek: SeekFn }) {
   const qc = useQueryClient();
-  const key = ["summary", demo ? "demo" : "user", video?.id];
+  const key = ["summary", "user", video?.id];
   const query = useQuery({
     queryKey: key,
-    queryFn: () => (demo ? api.demoSummary(video!.id) : api.summary(video!.id, false)),
+    queryFn: () => api.summary(video!.id, false),
     enabled: Boolean(video),
     retry: false,
   });
@@ -84,9 +84,6 @@ export function SummaryView({ video, onSeek, demo = false }: { video: Video | nu
   }
   const summary = query.data?.summary;
   if (summary) return <SummaryBody summary={summary} video={video} onSeek={onSeek} />;
-  if (demo) {
-    return <p className="text-sm text-muted-foreground">No summary for this video in the demo. Sign in and index a video to generate summaries.</p>;
-  }
 
   const err = generate.error as ApiError | null;
   return (

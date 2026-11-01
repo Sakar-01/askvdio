@@ -12,7 +12,7 @@ export interface Video {
   duration_s: number;
   chapters: Chapter[];
   status: "ready";
-  source: "extension" | "paste" | "demo";
+  source: "extension" | "paste";
 }
 
 export interface Collection {
@@ -24,24 +24,11 @@ export interface Collection {
   video_count: number;
   total_seconds: number;
   created_at: string;
-  /** null for the demo library, which never expires */
   expires_at: string | null;
 }
 
 export interface CollectionDetail extends Collection {
   videos: Video[];
-  is_demo?: boolean;
-  example_questions?: string[];
-}
-
-export interface DemoPlaylist {
-  id: string;
-  title: string;
-  thumbnail_url: string | null;
-  source_url: string | null;
-  video_count: number;
-  total_seconds: number;
-  example_questions: string[];
 }
 
 export interface Citation {
@@ -115,13 +102,6 @@ export interface Usage {
   used: { videos_added: number; ai_answers: number };
   /** the shared daily AI cap was reached; answers are search-only for everyone */
   ai_paused: boolean;
-}
-
-export interface GuestUsage {
-  ai_answers: number;
-  limit: number;
-  ai_paused: boolean;
-  resets_at: string;
 }
 
 export interface ParsedTranscript {

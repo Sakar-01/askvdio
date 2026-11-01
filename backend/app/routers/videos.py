@@ -7,6 +7,7 @@ import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
@@ -142,7 +143,7 @@ async def _import_stream(user_id: str, args: tuple):
 
 
 def _line(obj: dict) -> str:
-    return json.dumps(obj) + "\n"
+    return json.dumps(jsonable_encoder(obj)) + "\n"  # results carry datetimes
 
 
 class PasteIn(BaseModel):

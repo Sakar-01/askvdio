@@ -37,9 +37,6 @@ export default function AppLayout() {
           <NavLink to="/app" end className={navClass}>
             Library
           </NavLink>
-          <NavLink to="/demo" className={navClass}>
-            Demo
-          </NavLink>
           <NavLink to="/app/settings" className={navClass}>
             Settings
           </NavLink>

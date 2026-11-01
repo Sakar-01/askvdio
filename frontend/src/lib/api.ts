@@ -4,8 +4,6 @@ import type {
   Chat,
   Collection,
   CollectionDetail,
-  DemoPlaylist,
-  GuestUsage,
   ImportResult,
   Message,
   ParsedTranscript,
@@ -97,13 +95,6 @@ export const api = {
   createApiKey: (name: string) =>
     request<ApiKey & { key: string }>("/me/api-keys", { method: "POST", body: JSON.stringify({ name }) }),
   revokeApiKey: (id: string) => request<void>(`/me/api-keys/${id}`, { method: "DELETE" }),
-  health: () => request<{ status: string }>("/health", {}, false),
-  // Demo library: no login needed. Sends the token when signed in so answers count to the account.
-  demoLibrary: () => request<DemoPlaylist[]>("/demo", {}, false),
-  demoCollection: (id: string) => request<CollectionDetail>(`/demo/${id}`, {}, false),
-  demoUsage: () => request<GuestUsage>("/demo/usage/today"),
-  demoSummary: (videoId: string) =>
-    request<{ cached: boolean; summary: SummaryContent | null }>(`/demo/videos/${videoId}/summary`, {}, false),
 };
 
 export type FinalData = Pick<Message, "citations" | "sources" | "not_covered"> & {

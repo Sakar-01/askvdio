@@ -2,5 +2,3 @@
 pytest>=8
 pytest-asyncio>=0.24
 ruff>=0.7
-# Only for scripts/seed_demo.py on your own machine; the API never fetches transcripts.
-youtube-transcript-api>=1.1

@@ -277,7 +277,6 @@ export function ChatPanel({
   disabledReason,
   suggestions = [],
   header,
-  footer,
   placeholder = "Ask anything about these videos…",
   className,
 }: {
@@ -292,7 +291,6 @@ export function ChatPanel({
   disabledReason?: string;
   suggestions?: string[];
   header?: ReactNode;
-  footer?: ReactNode;
   placeholder?: string;
   className?: string;
 }) {
@@ -387,7 +385,6 @@ export function ChatPanel({
             </Button>
           )}
         </form>
-        {footer}
       </div>
     </div>
   );

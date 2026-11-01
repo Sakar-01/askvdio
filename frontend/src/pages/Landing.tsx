@@ -1,10 +1,9 @@
-import { ArrowRight, Puzzle } from "lucide-react";
+import { Puzzle } from "lucide-react";
 import { Link } from "react-router-dom";
 import { HeroDemo } from "@/components/landing/HeroDemo";
 import { Navbar } from "@/components/landing/Navbar";
 import { Reveal } from "@/components/landing/Reveal";
 import { Faq, Features, Footer, ForDevelopers, FreeLimits, GetExtension, HowItWorks } from "@/components/landing/Sections";
-import { TryIt } from "@/components/landing/TryIt";
 import { Button } from "@/components/ui/button";
 
 function Hero() {
@@ -24,17 +23,15 @@ function Hero() {
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button asChild size="lg">
-              <Link to="/demo">
-                Try live demo <ArrowRight />
-              </Link>
-            </Button>
-            <Button asChild size="lg" variant="outline">
               <a href="#extension">
                 <Puzzle /> Get the extension
               </a>
             </Button>
+            <Button asChild size="lg" variant="outline">
+              <Link to="/signup">Create a free account</Link>
+            </Button>
           </div>
-          <p className="mt-4 text-xs text-muted-foreground">Free · no sign-up for the demo · works with any captioned video</p>
+          <p className="mt-4 text-xs text-muted-foreground">Free · works with any captioned video</p>
         </Reveal>
         <Reveal delay={0.15}>
           <HeroDemo />
@@ -56,7 +53,6 @@ export default function Landing() {
       <Navbar />
       <main id="main">
         <Hero />
-        <TryIt />
         <Features />
         <HowItWorks />
         <GetExtension />

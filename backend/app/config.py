@@ -54,7 +54,6 @@ class Settings(BaseSettings):
     playlist_max_videos: int = 10
     video_ttl_days: int = 2
     user_ai_answers_per_day: int = 30
-    guest_ai_answers_per_day: int = 5
     # Shared cap across everyone, about 80% of Groq's free daily requests divided by the
     # ~3 Groq calls an answer makes. Above it, everyone gets search-only results.
     global_ai_answers_per_day: int = 250
@@ -65,8 +64,6 @@ class Settings(BaseSettings):
     allowed_origins: str = Field(
         "http://localhost:5173", validation_alias=AliasChoices("allowed_origins", "cors_origins")
     )
-    # Burst protection for the no-login demo (daily answers are counted in the usage table).
-    demo_rate_limit: str = "20/minute"
     log_level: str = "INFO"
 
     @property

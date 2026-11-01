@@ -1,8 +1,11 @@
 import asyncio
+import json
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
 
+from app.routers import videos
 from app.routers.videos import ImportIn
 from app.services import indexing
 from app.services.indexing import VideoIn
@@ -91,3 +94,28 @@ def test_second_import_of_a_running_video_is_refused(monkeypatch):
 
     monkeypatch.setattr(indexing, "_import_video", slow_import)
     asyncio.run(scenario())
+
+
+def test_import_stream_ends_with_the_result(monkeypatch):
+    async def fake_import(*_args, on_progress=None):
+        on_progress(0.5, "Embedding")
+        await asyncio.sleep(0)
+        return {
+            "collection_id": "c1",
+            "video_id": "v1",
+            "expires_at": datetime(2026, 11, 3, tzinfo=UTC),  # a datetime, as it comes from the database
+            "already_indexed": False,
+        }
+
+    async def fake_usage(_user_id):
+        return {"used": {"videos_added": 1, "ai_answers": 0}}
+
+    async def collect():
+        return [json.loads(line) async for line in videos._import_stream("u1", ("u1",))]
+
+    monkeypatch.setattr(videos, "import_video", fake_import)
+    monkeypatch.setattr(videos.limits, "get_usage", fake_usage)
+    lines = asyncio.run(collect())
+    assert lines[-1]["result"]["collection_id"] == "c1"
+    assert lines[-1]["result"]["expires_at"].startswith("2026-11-03")
+    assert lines[-1]["result"]["usage"]["videos_added"] == 1

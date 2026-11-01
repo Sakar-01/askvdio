@@ -18,20 +18,18 @@ render.yaml Render blueprint for the backend
 |---|---|
 | Browser extension | On a YouTube video, click **Index this video**. The extension reads the transcript in the browser and sends the timestamped text to `POST /videos/import`. See [extension/README.md](extension/README.md). |
 | Paste transcript | Copy YouTube's **Show transcript** text and paste it in the app. `POST /videos/parse-transcript` parses the timestamps. |
-| Demo library | 2-3 playlists indexed in advance from your laptop with `scripts/seed_demo.py`. Never expire, no login needed. |
 
 ## Free limits
 
 Configured in `backend/app/config.py` (env vars override). Days run midnight to midnight IST.
 
-| Limit | Guest | Signed in |
-|---|---|---|
-| Add videos | No (demo library only) | Yes |
-| Max length per video | - | 2 hours |
-| Videos added per day | - | 5 |
-| Playlist size per import | - | 10 videos |
-| Video kept for | - | 2 days |
-| AI answers per day | 5 | 30 |
+| Limit | Free account |
+|---|---|
+| Max length per video | 2 hours |
+| Videos added per day | 5 |
+| Playlist size per import | 10 videos |
+| Video kept for | 2 days |
+| AI answers per day | 30 |
 
 `GLOBAL_AI_ANSWERS_PER_DAY` stops AI answers for everyone before Groq's free daily quota runs out. When any AI cap
 is hit (or Groq returns a rate limit), questions get **search-only** results: matching moments with timestamps and
@@ -106,13 +104,6 @@ npm run dev
 
 ### 4. Extension
 Load `extension/` unpacked (see [extension/README.md](extension/README.md)), then Settings → Connect extension.
-
-### 5. Demo library (no-login `/demo` and the homepage strip)
-Run once per playlist, from your machine (needs `YOUTUBE_API_KEY`; uses `youtube-transcript-api` from requirements-dev):
-```bash
-cd backend
-python -m scripts.seed_demo "https://www.youtube.com/playlist?list=..." --summaries   --questions "Where is backpropagation explained?" "What is a loss function?" "Summarize video 1"
-```
 
 ## Evaluation
 ```bash
