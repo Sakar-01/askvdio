@@ -220,21 +220,43 @@
       : null;
   }
 
-  async function importOne(info, segments, playlist) {
-    return send({
-      type: "import",
-      payload: {
-        video_id: info.videoId,
-        title: info.title,
-        channel: info.author,
-        duration_s: info.lengthSeconds || null,
-        source: "extension",
-        description: (info.description || "").slice(0, 10000),
-        segments,
-        ...(playlist ? { playlist } : {}),
-      },
+  // Sends the transcript; onProgress(fraction, stage) follows the server's indexing.
+  function importOne(info, segments, playlist, onProgress) {
+    const payload = {
+      video_id: info.videoId,
+      title: info.title,
+      channel: info.author,
+      duration_s: info.lengthSeconds || null,
+      source: "extension",
+      description: (info.description || "").slice(0, 10000),
+      segments,
+      ...(playlist ? { playlist } : {}),
+    };
+    return new Promise((resolve) => {
+      let port;
+      try {
+        port = chrome.runtime.connect({ name: "import" });
+      } catch {
+        return resolve({ ok: false, message: "The extension was updated. Reload this YouTube tab and try again." });
+      }
+      let settled = false;
+      port.onMessage.addListener((msg) => {
+        if (msg.result) {
+          settled = true;
+          port.disconnect();
+          resolve(msg.result);
+        } else if (onProgress) {
+          onProgress(msg.progress, msg.stage);
+        }
+      });
+      port.onDisconnect.addListener(() => {
+        if (!settled) resolve({ ok: false, message: "The extension was updated. Reload this YouTube tab and try again." });
+      });
+      port.postMessage({ payload });
     });
   }
+
+  const pct = (fraction) => `${Math.round(fraction * 100)}%`;
 
   async function indexVideo() {
     const page = pageInfo();
@@ -262,8 +284,10 @@
         paste: Boolean(info.tracks.length),
       });
     }
-    setJob({ state: "working", message: "Indexing…" });
-    const result = await importOne(info, segments, null);
+    setJob({ state: "working", message: "Uploading transcript…", progress: 0 });
+    const result = await importOne(info, segments, null, (progress, stage) =>
+      setJob({ state: "working", message: `${stage}… ${pct(progress)}`, progress }),
+    );
     if (!result.ok) return setJob({ state: "error", message: result.message });
     setJob({
       state: "done",
@@ -321,8 +345,15 @@
         skipped.push(`${info.title}: ${info.tracks.length ? "open it and click Index this video" : "no transcript"}`);
         continue;
       }
-      setJob({ state: "working", message: `Video ${i + 1} of ${ids.length}: indexing…`, progress: (i + 0.5) / ids.length });
-      const result = await importOne(info, segments, playlist);
+      const label = `Video ${i + 1} of ${ids.length}`;
+      setJob({ state: "working", message: `${label}: uploading transcript…`, progress: i / ids.length });
+      const result = await importOne(info, segments, playlist, (progress, stage) =>
+        setJob({
+          state: "working",
+          message: `${label}: ${stage.toLowerCase()}… ${pct(progress)}`,
+          progress: (i + progress) / ids.length,
+        }),
+      );
       segments = null;
       if (!result.ok) {
         if (result.code === "daily_video_limit" || result.code === "playlist_full" || result.status === 401) {

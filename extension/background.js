@@ -12,23 +12,30 @@ async function getConfig() {
   };
 }
 
-async function api(path, init = {}) {
+const OFFLINE = {
+  ok: false,
+  status: 0,
+  code: "offline",
+  message: "Can't reach AskVdio. The free server may be waking up (about a minute); try again shortly.",
+};
+
+// Returns the Response, or an error result if there's no key or the server can't be reached.
+async function request(path, init = {}) {
   const { key, apiUrl } = await getConfig();
   if (!key) return { ok: false, status: 401, code: "not_connected", message: "Connect the extension to AskVdio first." };
-  let res;
   try {
-    res = await fetch(`${apiUrl}${path}`, {
+    return await fetch(`${apiUrl}${path}`, {
       ...init,
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, ...(init.headers || {}) },
     });
   } catch {
-    return {
-      ok: false,
-      status: 0,
-      code: "offline",
-      message: "Can't reach AskVdio. The free server may be waking up (about a minute); try again shortly.",
-    };
+    return OFFLINE;
   }
+}
+
+async function api(path, init = {}) {
+  const res = await request(path, init);
+  if (!(res instanceof Response)) return res;
   let body = null;
   try {
     body = await res.json();
@@ -36,6 +43,52 @@ async function api(path, init = {}) {
     /* empty body */
   }
   if (res.ok) return { ok: true, data: body };
+  return failure(res, body);
+}
+
+// POST /videos/import?stream=true: calls onProgress(fraction, stage) while the server indexes.
+async function importWithProgress(payload, onProgress) {
+  const res = await request("/videos/import?stream=true", { method: "POST", body: JSON.stringify(payload) });
+  if (!(res instanceof Response)) return res;
+  if (!res.ok) {
+    let body = null;
+    try {
+      body = await res.json();
+    } catch {
+      /* empty body */
+    }
+    return failure(res, body);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      let newline;
+      while ((newline = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, newline).trim();
+        buffer = buffer.slice(newline + 1);
+        if (!line) continue;
+        const msg = JSON.parse(line);
+        if (msg.result) return { ok: true, data: msg.result };
+        if (msg.error) return { ok: false, status: msg.error.status, code: msg.error.code, message: msg.error.message };
+        if (msg.progress !== null && msg.progress !== undefined) onProgress(msg.progress, msg.stage);
+      }
+    }
+  } catch {
+    return OFFLINE;
+  }
+  return {
+    ok: false,
+    status: 502,
+    code: "server_unavailable",
+    message: "AskVdio's free server restarted while indexing. Wait a minute and try again.",
+  };
+}
+
+function failure(res, body) {
   if ([502, 503, 504].includes(res.status)) {
     return {
       ok: false,
@@ -76,9 +129,6 @@ async function handle(msg, sender) {
         usageError: usage && !usage.ok ? usage : null,
       };
     }
-    case "import":
-      return api("/videos/import", { method: "POST", body: JSON.stringify(msg.payload) });
-
     // From the AskVdio site (bridge.js): store the key it created for us.
     case "connect": {
       if (!fromAppPage(sender) || typeof msg.key !== "string") return { ok: false };
@@ -116,4 +166,20 @@ async function handle(msg, sender) {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   handle(msg, sender).then(sendResponse, (err) => sendResponse({ ok: false, message: String(err?.message || err) }));
   return true; // async response
+});
+
+// Indexing runs over a port so progress updates can reach the YouTube tab while it's in flight.
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "import") return;
+  port.onMessage.addListener(async (msg) => {
+    const post = (m) => {
+      try {
+        port.postMessage(m);
+      } catch {
+        /* tab closed; the server still finishes indexing */
+      }
+    };
+    const result = await importWithProgress(msg.payload, (progress, stage) => post({ progress, stage }));
+    post({ result });
+  });
 });
