@@ -62,7 +62,7 @@
     try {
       const u = new URL(url, location.origin);
       u.searchParams.set("fmt", "json3");
-      const res = await fetch(u.href, { credentials: "include" });
+      const res = await fetch(u.href, { credentials: "include", signal: AbortSignal.timeout(15000) });
       if (!res.ok) return [];
       const body = await res.text();
       if (!body.trim()) return [];
@@ -135,14 +135,17 @@
   }
 
   /** Current page's video: all three methods. */
-  async function readCurrentTranscript(info) {
+  async function readCurrentTranscript(info, say = () => {}) {
     const track = pickTrack(info.tracks);
     if (track) {
+      say("Reading transcript…");
       const segments = await fetchTrack(track.baseUrl);
       if (segments.length) return segments;
+      say("Reading captions from the player…");
       const viaPlayer = await fromPlayerRequest(info.videoId);
       if (viaPlayer.length) return viaPlayer;
     }
+    say("Opening YouTube's transcript panel…");
     return fromTranscriptPanel();
   }
 
@@ -194,7 +197,13 @@
   }
 
   async function connectedState() {
+    setJob({ state: "working", message: "Connecting to AskVdio…" });
+    const waking = setTimeout(
+      () => setJob({ state: "working", message: "Waking up AskVdio's free server. This can take about a minute…" }),
+      5000,
+    );
     const state = await send({ type: "state" });
+    clearTimeout(waking);
     if (!state?.connected) {
       setJob({ state: "error", message: "Connect the extension first: open the AskVdio popup and click Connect.", connect: true });
       return null;
@@ -261,9 +270,9 @@
   async function indexVideo() {
     const page = pageInfo();
     if (page.kind !== "video" || job.state === "working") return;
-    setJob({ state: "working", message: "Reading transcript…" });
     const state = await connectedState();
     if (!state) return;
+    setJob({ state: "working", message: "Reading transcript…" });
     let info = await askPage("player");
     if (info?.videoId !== page.videoId) {
       await sleep(1000); // player still switching after navigation
@@ -274,7 +283,7 @@
     const problem = checkVideo(info, state) || dailyLimitReached(state);
     if (problem) return setJob({ state: "error", message: problem });
 
-    const segments = await readCurrentTranscript(info);
+    const segments = await readCurrentTranscript(info, (message) => setJob({ state: "working", message }));
     if (!segments.length) {
       return setJob({
         state: "error",
@@ -315,9 +324,9 @@
   async function indexPlaylist() {
     const page = pageInfo();
     if (!page.playlistId || job.state === "working") return;
-    setJob({ state: "working", message: "Reading playlist…" });
     const state = await connectedState();
     if (!state) return;
+    setJob({ state: "working", message: "Reading playlist…" });
     const { ids, title } = playlistEntries();
     if (!ids.length) return setJob({ state: "error", message: "Couldn't find the playlist's videos. Scroll the list into view and try again." });
 
