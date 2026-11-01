@@ -1,7 +1,11 @@
+import asyncio
+
 import pytest
 from pydantic import ValidationError
 
 from app.routers.videos import ImportIn
+from app.services import indexing
+from app.services.indexing import VideoIn
 from app.services.transcript_text import TranscriptError, normalize, parse_pasted
 
 YOUTUBE_PANEL = """Intro
@@ -60,3 +64,30 @@ def test_import_accepts_url_as_video_id():
         ImportIn(video_id="not a video", segments=[])
     with pytest.raises(ValidationError):
         ImportIn(video_id="dQw4w9WgXcQ", segments=[], playlist={"id": "bad id!"})
+
+
+def test_second_import_of_a_running_video_is_refused(monkeypatch):
+    release = None
+
+    async def slow_import(*_args):
+        await release.wait()
+        return {"ok": True}
+
+    async def scenario():
+        nonlocal release
+        release = asyncio.Event()
+        video = VideoIn(youtube_video_id="dQw4w9WgXcQ", segments=[])
+        first = asyncio.create_task(indexing.import_video("u1", video))
+        await asyncio.sleep(0)
+        with pytest.raises(indexing.ImportFailed) as refused:
+            await indexing.import_video("u1", video)
+        assert refused.value.status_code == 409
+        other_user = asyncio.create_task(indexing.import_video("u2", video))
+        await asyncio.sleep(0)
+        release.set()
+        assert await first == {"ok": True}
+        assert await other_user == {"ok": True}
+        assert await indexing.import_video("u1", video) == {"ok": True}  # free again once finished
+
+    monkeypatch.setattr(indexing, "_import_video", slow_import)
+    asyncio.run(scenario())

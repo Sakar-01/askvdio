@@ -206,12 +206,36 @@ async def _existing(user_id: str, youtube_video_id: str, playlist_id: str | None
     return collection, video
 
 
+_in_progress: set[tuple[str, str]] = set()
+
+
 async def import_video(
     user_id: str,
     v: VideoIn,
     playlist_id: str | None = None,
     playlist_title: str | None = None,
     on_progress: Callable[[float, str], None] | None = None,
+) -> dict:
+    """Refuses a second run of a video that's still indexing: a retry would otherwise queue behind
+    the first, use another daily add and create a duplicate."""
+    key = (user_id, v.youtube_video_id)
+    if key in _in_progress:
+        raise ImportFailed(
+            "already_indexing", "This video is still being indexed. Check your library in a few minutes.", 409
+        )
+    _in_progress.add(key)
+    try:
+        return await _import_video(user_id, v, playlist_id, playlist_title, on_progress)
+    finally:
+        _in_progress.discard(key)
+
+
+async def _import_video(
+    user_id: str,
+    v: VideoIn,
+    playlist_id: str | None,
+    playlist_title: str | None,
+    on_progress: Callable[[float, str], None] | None,
 ) -> dict:
     settings = get_settings()
     if not v.segments:
