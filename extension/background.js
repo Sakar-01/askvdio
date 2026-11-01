@@ -119,7 +119,8 @@ async function handle(msg, sender) {
   switch (msg?.type) {
     case "state": {
       const config = await getConfig();
-      const usage = config.key ? await api("/me/usage") : null;
+      // A sleeping free server takes about a minute to answer; don't wait forever if it never does.
+      const usage = config.key ? await api("/me/usage", { signal: AbortSignal.timeout(90000) }) : null;
       return {
         connected: Boolean(config.key),
         email: config.email,
