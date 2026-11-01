@@ -1,5 +1,17 @@
 import { supabase } from "./supabase";
-import type { ApiKey, Chat, Collection, CollectionDetail, Message, Preview, SummaryContent, Usage } from "./types";
+import type {
+  ApiKey,
+  Chat,
+  Collection,
+  CollectionDetail,
+  DemoPlaylist,
+  GuestUsage,
+  ImportResult,
+  Message,
+  ParsedTranscript,
+  SummaryContent,
+  Usage,
+} from "./types";
 
 export const API_URL =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "http://localhost:8000";
@@ -57,14 +69,17 @@ async function request<T>(path: string, init: RequestInit = {}, auth = true): Pr
 }
 
 export const api = {
-  preview: (url: string) =>
-    request<Preview>("/collections/preview", { method: "POST", body: JSON.stringify({ url }) }),
-  createCollection: (url: string) =>
-    request<Collection>("/collections", { method: "POST", body: JSON.stringify({ url }) }),
   collections: () => request<Collection[]>("/collections"),
   collection: (id: string) => request<CollectionDetail>(`/collections/${id}`),
   deleteCollection: (id: string) => request<void>(`/collections/${id}`, { method: "DELETE" }),
-  retryCollection: (id: string) => request<{ job_id: string }>(`/collections/${id}/retry`, { method: "POST" }),
+  parseTranscript: (text: string) =>
+    request<ParsedTranscript>("/videos/parse-transcript", { method: "POST", body: JSON.stringify({ text }) }),
+  importVideo: (body: {
+    video_id: string;
+    title?: string;
+    segments: { start: number; text: string }[];
+    source: "paste" | "extension";
+  }) => request<ImportResult>("/videos/import", { method: "POST", body: JSON.stringify(body) }),
   chats: (collectionId: string) => request<Chat[]>(`/collections/${collectionId}/chats`),
   messages: (chatId: string) => request<Message[]>(`/chats/${chatId}/messages`),
   deleteChat: (chatId: string) => request<void>(`/chats/${chatId}`, { method: "DELETE" }),
@@ -82,9 +97,11 @@ export const api = {
   createApiKey: (name: string) =>
     request<ApiKey & { key: string }>("/me/api-keys", { method: "POST", body: JSON.stringify({ name }) }),
   revokeApiKey: (id: string) => request<void>(`/me/api-keys/${id}`, { method: "DELETE" }),
-  joinWaitlist: (plan: "pro" | "creator") =>
-    request<{ ok: boolean }>("/me/waitlist", { method: "POST", body: JSON.stringify({ plan }) }),
-  demo: () => request<CollectionDetail>("/demo", {}, false),
+  health: () => request<{ status: string }>("/health", {}, false),
+  // Demo library: no login needed. Sends the token when signed in so answers count to the account.
+  demoLibrary: () => request<DemoPlaylist[]>("/demo", {}, false),
+  demoCollection: (id: string) => request<CollectionDetail>(`/demo/${id}`, {}, false),
+  demoUsage: () => request<GuestUsage>("/demo/usage/today"),
   demoSummary: (videoId: string) =>
     request<{ cached: boolean; summary: SummaryContent | null }>(`/demo/videos/${videoId}/summary`, {}, false),
 };
@@ -93,11 +110,15 @@ export type FinalData = Pick<Message, "citations" | "sources" | "not_covered"> &
   answer: string;
   message_id: string | null;
   latency_ms: number;
+  search_only: boolean;
+  paused_reason: string | null;
+  resets_at: string | null;
 };
 
 export type AskEvent =
   | { event: "meta"; data: { chat_id: string | null } }
   | { event: "status"; data: { stage: string; text: string } }
+  | { event: "moments"; data: { sources: Message["sources"] } }
   | { event: "token"; data: { text: string } }
   | { event: "reset"; data: { reason: string } }
   | { event: "final"; data: FinalData }

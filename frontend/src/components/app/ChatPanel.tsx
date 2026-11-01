@@ -1,5 +1,5 @@
 import * as Collapsible from "@radix-ui/react-collapsible";
-import { AlertCircle, ArrowUp, ChevronRight, FileText, SearchX, Square, ThumbsDown, ThumbsUp } from "lucide-react";
+import { AlertCircle, ArrowUp, ChevronRight, FileText, PauseCircle, SearchX, Square, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, streamAsk } from "@/lib/api";
 import type { Message } from "@/lib/types";
@@ -17,6 +17,7 @@ export function useAskStream(opts: {
   auth?: boolean;
   onChatId?: (id: string) => void;
   onError?: (err: ApiError) => void;
+  onDone?: () => void;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
@@ -53,6 +54,9 @@ export function useAskStream(opts: {
               case "status":
                 patchLast((m) => ({ ...m, status: e.data.text }));
                 break;
+              case "moments":
+                patchLast((m) => ({ ...m, sources: e.data.sources }));
+                break;
               case "token":
                 patchLast((m) => ({ ...m, content: m.content + e.data.text }));
                 break;
@@ -67,6 +71,9 @@ export function useAskStream(opts: {
                   citations: e.data.citations,
                   sources: e.data.sources,
                   not_covered: e.data.not_covered,
+                  search_only: e.data.search_only,
+                  paused_reason: e.data.paused_reason,
+                  resets_at: e.data.resets_at,
                   pending: false,
                 }));
                 break;
@@ -84,6 +91,7 @@ export function useAskStream(opts: {
         opts.onError?.(apiErr);
       } finally {
         setBusy(false);
+        opts.onDone?.();
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -118,7 +126,7 @@ function Sources({ message, multiVideo, onSeek }: { message: Message; multiVideo
               </span>
               <TimestampChip
                 position={s.position}
-                t={s.start_s}
+                t={s.moment_s ?? s.start_s}
                 showVideo={false}
                 onSeek={onSeek}
                 youtubeVideoId={s.youtube_video_id}
@@ -134,6 +142,34 @@ function Sources({ message, multiVideo, onSeek }: { message: Message; multiVideo
       </Collapsible.Content>
     </Collapsible.Root>
   );
+}
+
+/** Matching moments, shown while the answer is written and as the whole reply in search-only mode. */
+function Moments({ message, multiVideo, onSeek }: { message: Message; multiVideo: boolean; onSeek: SeekFn }) {
+  return (
+    <ul className="space-y-2">
+      {message.sources.map((s, i) => (
+        <li key={i} className="rounded-lg border bg-muted/40 p-3 text-xs">
+          <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <TimestampChip
+              position={s.position}
+              t={s.moment_s ?? s.start_s}
+              showVideo={multiVideo}
+              onSeek={onSeek}
+              youtubeVideoId={s.youtube_video_id}
+            />
+            <span className="line-clamp-1 font-medium">{s.chapter || s.title}</span>
+          </div>
+          <p className="line-clamp-3 leading-relaxed text-muted-foreground">{s.text}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function resumeTime(iso: string | null | undefined) {
+  if (!iso) return "at midnight IST";
+  return `at ${new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} (midnight IST)`;
 }
 
 function AssistantMessage({
@@ -157,9 +193,39 @@ function AssistantMessage({
   }
   if (message.pending && !message.content) {
     return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner className="h-3.5 w-3.5" />
-        <span className="animate-pulse">{message.status}…</span>
+      <div className="space-y-3">
+        {message.sources.length > 0 && (
+          <div>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">Matching moments</p>
+            <Moments message={message} multiVideo={multiVideo} onSeek={onSeek} />
+          </div>
+        )}
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner className="h-3.5 w-3.5" />
+          <span className="animate-pulse">{message.status}…</span>
+        </div>
+      </div>
+    );
+  }
+  // Search-only reply (AI answers paused), or one loaded from history without text.
+  if (!message.content && !message.pending) {
+    return (
+      <div className="space-y-3">
+        {message.search_only && (
+          <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3 text-xs">
+            <PauseCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+            <span>
+              {message.paused_reason} Search still works, and written answers return {resumeTime(message.resets_at)}.
+            </span>
+          </div>
+        )}
+        {message.sources.length ? (
+          <Moments message={message} multiVideo={multiVideo} onSeek={onSeek} />
+        ) : (
+          <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <SearchX className="h-4 w-4" /> No matching moments in these videos.
+          </p>
+        )}
       </div>
     );
   }

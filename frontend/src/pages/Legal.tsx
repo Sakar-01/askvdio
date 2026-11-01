@@ -9,24 +9,32 @@ const PAGES = {
     sections: [
       [
         "What we store",
-        `Your account email and name, the YouTube links you add, the public captions of those videos (split into searchable chunks), your questions and ${BRAND.name}'s answers, and thumbs up/down feedback.`,
+        `Your account email and name, the transcripts of the videos you add (sent by the browser extension or pasted by you, split into searchable chunks), your questions and ${BRAND.name}'s answers, and thumbs up/down feedback.`,
       ],
       [
         "What we don't store",
         "We never download or re-host video or audio. Videos play through YouTube's own embedded player.",
       ],
       [
+        "The browser extension",
+        `The extension runs only on YouTube and the ${BRAND.name} site. On a video page, when you click Index, it reads that video's transcript, title and length and sends them to our API with your personal key. It doesn't read your browsing history or other sites.`,
+      ],
+      [
+        "How long we keep it",
+        "Videos you add, their transcript chunks and summaries are deleted 2 days after indexing. Chats are deleted after 2 days. Daily usage counters (by account, or by IP address for visitors without an account) are deleted after 2 days.",
+      ],
+      [
         "How it's used",
         "Captions and your question are sent to our AI provider (Groq) to write the answer. Feedback is used to measure and improve answer quality. We don't sell your data or use it for ads.",
       ],
-      ["Deleting data", "Deleting a collection removes its transcript chunks, summaries and chats. To delete your account, contact us."],
+      ["Deleting data", "You can delete a video at any time from your library. To delete your account, contact us."],
       ["Contact", `Email ${BRAND.contact}.`],
     ],
   },
   terms: {
     title: "Terms of service",
     sections: [
-      ["The service", `${BRAND.name} indexes captions of public YouTube videos you choose so you can search and summarize them.`],
+      ["The service", `${BRAND.name} indexes transcripts of YouTube videos you choose so you can search and summarize them. It's free, with daily limits.`],
       [
         "Your responsibilities",
         "Only add videos you're allowed to view. Don't use the service to abuse, scrape at scale, or circumvent YouTube's terms.",
@@ -35,7 +43,7 @@ const PAGES = {
         "AI answers",
         "Answers are generated from transcripts and checked against them, but they can still be wrong. Use the timestamps to verify anything important.",
       ],
-      ["Plans", "Paid plans are shown for information and are not yet available for purchase."],
+      ["Limits", "Free limits may change. Videos you add are deleted after 2 days."],
       ["Changes", "We may change these terms; we'll update this page when we do."],
     ],
   },

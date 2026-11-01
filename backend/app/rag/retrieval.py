@@ -181,6 +181,41 @@ async def retrieve(
     return passages
 
 
+def best_moment(segments: list, query: str, fallback: float) -> tuple[float, str]:
+    """Pick the caption line inside a passage that best matches the query terms."""
+    terms = set(keyword_query(query).split(" or "))
+    best, best_score = None, 0
+    for start, text in segments:
+        words = {w.lower() for w in _WORD.findall(text)}
+        score = len(terms & words)
+        if score > best_score:
+            best, best_score = (float(start), text), score
+    if best:
+        return best
+    return fallback, segments[0][1] if segments else ""
+
+
+def to_sources(passages: list[Passage], query: str = "") -> list[dict]:
+    """Passages as JSON for the client: each with the range and the single best moment to jump to."""
+    out = []
+    for p in passages:
+        moment, _line = best_moment(p.segments, query, p.start_s) if query else (p.start_s, "")
+        out.append(
+            {
+                "video_id": p.video_id,
+                "youtube_video_id": p.youtube_video_id,
+                "position": p.position,
+                "title": p.title,
+                "chapter": p.chapter,
+                "start_s": p.start_s,
+                "end_s": p.end_s,
+                "moment_s": moment,
+                "text": p.text[:700],
+            }
+        )
+    return out
+
+
 def fmt_time(seconds: float) -> str:
     s = int(seconds)
     h, rem = divmod(s, 3600)

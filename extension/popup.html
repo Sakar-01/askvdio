@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>AskVdio</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon32.png" alt="" width="20" height="20" />
+      <strong>AskVdio</strong>
+      <span id="account" class="muted"></span>
+    </header>
+
+    <section id="connect" hidden>
+      <p>Connect the extension to your AskVdio account to index videos.</p>
+      <button id="connect-btn">Connect to AskVdio</button>
+      <details>
+        <summary>Or paste a key</summary>
+        <p class="muted">Create a key in AskVdio → Settings, then paste it here.</p>
+        <form id="key-form">
+          <input id="key-input" type="password" placeholder="sk_askv_…" autocomplete="off" />
+          <button type="submit" class="secondary">Save</button>
+        </form>
+        <p id="key-error" class="error" hidden></p>
+      </details>
+    </section>
+
+    <section id="main" hidden>
+      <p id="page-title" class="title"></p>
+      <div class="actions">
+        <button id="index-video" hidden>Index this video</button>
+        <button id="index-playlist" class="secondary" hidden>Index playlist (up to 10)</button>
+      </div>
+      <p id="not-youtube" class="muted" hidden>Open a YouTube video or playlist to index it.</p>
+      <div id="job" class="job" hidden></div>
+    </section>
+
+    <section id="usage" class="usage" hidden></section>
+
+    <footer>
+      <a id="open-app" href="#" target="_blank">Open AskVdio</a>
+      <button id="disconnect" class="link" hidden>Disconnect</button>
+    </footer>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

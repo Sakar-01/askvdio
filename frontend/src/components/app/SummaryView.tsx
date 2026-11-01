@@ -61,7 +61,7 @@ export function SummaryView({ video, onSeek, demo = false }: { video: Video | nu
   const query = useQuery({
     queryKey: key,
     queryFn: () => (demo ? api.demoSummary(video!.id) : api.summary(video!.id, false)),
-    enabled: Boolean(video && video.status === "ready"),
+    enabled: Boolean(video),
     retry: false,
   });
   const generate = useMutation({
@@ -73,9 +73,6 @@ export function SummaryView({ video, onSeek, demo = false }: { video: Video | nu
   });
 
   if (!video) return <p className="text-sm text-muted-foreground">Select a video to see its summary.</p>;
-  if (video.status !== "ready") {
-    return <p className="text-sm text-muted-foreground">This video isn't indexed yet, so there's nothing to summarize.</p>;
-  }
   if (query.isLoading) {
     return (
       <div className="space-y-3">
@@ -88,7 +85,7 @@ export function SummaryView({ video, onSeek, demo = false }: { video: Video | nu
   const summary = query.data?.summary;
   if (summary) return <SummaryBody summary={summary} video={video} onSeek={onSeek} />;
   if (demo) {
-    return <p className="text-sm text-muted-foreground">No summary for this video in the demo. Sign up to generate summaries.</p>;
+    return <p className="text-sm text-muted-foreground">No summary for this video in the demo. Sign in and index a video to generate summaries.</p>;
   }
 
   const err = generate.error as ApiError | null;
@@ -106,7 +103,7 @@ export function SummaryView({ video, onSeek, demo = false }: { video: Video | nu
         {generate.isPending ? "Summarizing… (up to a minute)" : "Generate summary"}
       </Button>
       {err && <p className="text-sm text-destructive">{err.message}</p>}
-      <p className="text-xs text-muted-foreground">Summaries are saved, so each video counts once toward your plan.</p>
+      <p className="text-xs text-muted-foreground">Uses one of today's AI answers. Summaries are saved, so it only counts once.</p>
     </div>
   );
 }

@@ -78,8 +78,8 @@ export function McpConnect() {
       <h2 className="font-semibold">Use your videos in Claude and Cursor (MCP)</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         Connect an MCP client to search your collections from your AI assistant. Tools: <code>find_moment</code>,{" "}
-        <code>ask_videos</code>, <code>summarize_video</code>, <code>list_collections</code>. Questions and summaries count
-        toward your plan.
+        <code>ask_videos</code>, <code>summarize_video</code>, <code>list_my_videos</code>. Answers and new summaries use
+        your daily AI answers, same as the web app.
       </p>
 
       <div className="mt-5 space-y-2">

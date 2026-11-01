@@ -1,6 +1,3 @@
-export type CollectionStatus = "queued" | "indexing" | "ready" | "partial" | "failed";
-export type VideoStatus = "pending" | "processing" | "ready" | "skipped" | "failed";
-
 export interface Chapter {
   title: string;
   start_s: number;
@@ -14,17 +11,8 @@ export interface Video {
   position: number;
   duration_s: number;
   chapters: Chapter[];
-  status: VideoStatus;
-  skip_reason: string | null;
-}
-
-export interface Job {
-  id?: string;
-  status?: string;
-  stage: string;
-  progress: number;
-  detail: string | null;
-  error: string | null;
+  status: "ready";
+  source: "extension" | "paste" | "demo";
 }
 
 export interface Collection {
@@ -32,19 +20,28 @@ export interface Collection {
   title: string;
   thumbnail_url: string | null;
   youtube_playlist_id: string | null;
-  source_url: string;
+  source_url: string | null;
   video_count: number;
   total_seconds: number;
-  status: CollectionStatus;
   created_at: string;
-  ready_count?: number;
-  job?: Job | null;
+  /** null for the demo library, which never expires */
+  expires_at: string | null;
 }
 
 export interface CollectionDetail extends Collection {
   videos: Video[];
-  job: Job | null;
-  youtube_blocked?: boolean;
+  is_demo?: boolean;
+  example_questions?: string[];
+}
+
+export interface DemoPlaylist {
+  id: string;
+  title: string;
+  thumbnail_url: string | null;
+  source_url: string | null;
+  video_count: number;
+  total_seconds: number;
+  example_questions: string[];
 }
 
 export interface Citation {
@@ -64,6 +61,8 @@ export interface Source {
   chapter: string | null;
   start_s: number;
   end_s: number;
+  /** best-matching line inside the range (older messages don't have it) */
+  moment_s?: number;
   text: string;
 }
 
@@ -80,6 +79,10 @@ export interface Message {
   pending?: boolean;
   status?: string;
   error?: string;
+  /** AI answers were paused, so only matching moments are shown */
+  search_only?: boolean;
+  paused_reason?: string | null;
+  resets_at?: string | null;
 }
 
 export interface Chat {
@@ -97,35 +100,44 @@ export interface SummaryContent {
   chapters: { title: string; start_s: number; end_s: number; points: { text: string; t: number }[] }[];
 }
 
-export interface PlanLimitError {
-  code: "plan_limit";
-  kind: string;
-  limit: number;
-  plan: string;
-  message: string;
-}
-
-export interface Preview {
-  kind: "playlist" | "video";
-  title: string;
-  thumbnail_url: string | null;
-  video_count: number;
-  skipped_count: number;
-  total_seconds: number;
-  videos: { title: string; duration_s: number; thumbnail_url: string | null; skip_reason: string | null }[];
-  limit_error: PlanLimitError | null;
-}
-
-type UsageKey = "playlists" | "video_hours" | "questions" | "summaries";
-
 export interface Usage {
-  plan: "free" | "pro" | "creator";
-  month: string;
+  day: string;
+  resets_at: string;
   email: string | null;
   name: string | null;
-  waitlist_plan: "pro" | "creator" | null;
-  limits: Record<UsageKey, number | null>;
-  used: Record<UsageKey, number>;
+  limits: {
+    videos_added: number;
+    ai_answers: number;
+    max_video_seconds: number;
+    playlist_max_videos: number;
+    video_ttl_days: number;
+  };
+  used: { videos_added: number; ai_answers: number };
+  /** the shared daily AI cap was reached; answers are search-only for everyone */
+  ai_paused: boolean;
+}
+
+export interface GuestUsage {
+  ai_answers: number;
+  limit: number;
+  ai_paused: boolean;
+  resets_at: string;
+}
+
+export interface ParsedTranscript {
+  segments: { start: number; text: string }[];
+  count: number;
+  duration_s: number;
+}
+
+export interface ImportResult {
+  collection_id: string;
+  video_id: string;
+  title: string;
+  duration_s: number;
+  expires_at: string;
+  already_indexed: boolean;
+  chunks: number | null;
 }
 
 export interface ApiKey {

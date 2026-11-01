@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,9 +23,9 @@ class Settings(BaseSettings):
     summary_max_tokens: int = 1200
     llm_reasoning_effort: str = "low"
 
-    # YouTube
+    # YouTube Data API (optional): fills in title, duration and chapters for pasted
+    # transcripts and playlist details. The server never requests pages from YouTube.
     youtube_api_key: str = ""
-    transcript_proxy_url: str = ""
 
     # Embeddings
     embedding_model: str = "BAAI/bge-small-en-v1.5"
@@ -47,29 +48,32 @@ class Settings(BaseSettings):
     verify_citations: bool = True
     citation_tolerance_s: float = 30.0
 
+    # Free limits (days run midnight to midnight IST)
+    max_video_seconds: int = 2 * 3600
+    videos_per_day: int = 5
+    playlist_max_videos: int = 10
+    video_ttl_days: int = 2
+    user_ai_answers_per_day: int = 30
+    guest_ai_answers_per_day: int = 5
+    # Shared cap across everyone, about 80% of Groq's free daily requests divided by the
+    # ~3 Groq calls an answer makes. Above it, everyone gets search-only results.
+    global_ai_answers_per_day: int = 250
+
     # App
     public_api_url: str = "http://localhost:8000"  # used in MCP auth metadata
-    cors_origins: str = "http://localhost:5173"
-    run_worker: bool = True
-    worker_poll_s: float = 3.0
-    demo_rate_limit: str = "3/day"
-    # Shared test account shown to users when YouTube blocks indexing; read-only.
-    demo_account_email: str = ""
+    # Frontend URL(s) and the extension's origin (chrome-extension://<id>), comma-separated.
+    allowed_origins: str = Field(
+        "http://localhost:5173", validation_alias=AliasChoices("allowed_origins", "cors_origins")
+    )
+    # Burst protection for the no-login demo (daily answers are counted in the usage table).
+    demo_rate_limit: str = "20/minute"
     log_level: str = "INFO"
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        return [o.strip() for o in self.allowed_origins.split(",") if o.strip()]
 
 
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
-
-
-# Plan limits from requirement.md. None = unlimited.
-PLAN_LIMITS: dict[str, dict[str, int | None]] = {
-    "free": {"playlists": 2, "video_hours": 10, "questions": 50, "summaries": 5},
-    "pro": {"playlists": 20, "video_hours": 150, "questions": 1000, "summaries": None},
-    "creator": {"playlists": 50, "video_hours": 500, "questions": 5000, "summaries": None},
-}

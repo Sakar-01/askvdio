@@ -1,4 +1,5 @@
-"""Verify the Supabase access token sent by the browser.
+"""Verify the Supabase access token sent by the web app, or a personal key
+(sk_askv_...) sent by the browser extension.
 
 New Supabase projects sign JWTs with asymmetric keys published at the JWKS
 endpoint; legacy projects use an HS256 shared secret. Both are supported."""
@@ -11,6 +12,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.config import get_settings
+from app.services import api_keys
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -42,28 +44,35 @@ def decode_token(token: str) -> dict:
     return jwt.decode(token, key.key, algorithms=["ES256", "RS256"], audience="authenticated", options=options)
 
 
-async def get_current_user(
-    creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
-) -> CurrentUser:
-    if creds is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing bearer token")
+async def _user_from(token: str) -> CurrentUser:
+    # Personal keys (sk_askv_...) are used by the browser extension and MCP clients.
+    if token.startswith(api_keys.PREFIX):
+        user_id = await api_keys.user_for_key(token)
+        if user_id is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or revoked key")
+        return CurrentUser(id=user_id, email=None)
     try:
-        claims = decode_token(creds.credentials)
+        claims = decode_token(token)
     except jwt.PyJWTError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"Invalid token: {exc}") from exc
     return CurrentUser(id=claims["sub"], email=claims.get("email"))
 
 
-async def get_writable_user(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
-    """Like get_current_user, but rejects the shared test account for changes that would affect
-    everyone using it (adding/deleting videos, API keys). It can still ask questions."""
-    demo = get_settings().demo_account_email.strip().lower()
-    if demo and (user.email or "").lower() == demo:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "demo_read_only",
-                "message": "The test account is read-only. Sign up with your own email to add videos.",
-            },
-        )
-    return user
+async def get_current_user(
+    creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
+) -> CurrentUser:
+    if creds is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing bearer token")
+    return await _user_from(creds.credentials)
+
+
+async def get_optional_user(
+    creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
+) -> CurrentUser | None:
+    """For endpoints guests can use too (the demo library). A bad token counts as a guest."""
+    if creds is None:
+        return None
+    try:
+        return await _user_from(creds.credentials)
+    except HTTPException:
+        return None

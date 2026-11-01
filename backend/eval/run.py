@@ -30,7 +30,8 @@ from app.rag import llm as llms
 from app.rag.citations import CITATION
 from app.rag.graph import answer_question
 from app.rag.retrieval import retrieve
-from app.worker import index_video
+from app.services.chunking import Segment
+from app.services.indexing import index_video
 
 HERE = Path(__file__).parent
 
@@ -74,6 +75,19 @@ EXPERIMENTS: dict[str, list[Experiment]] = {
 }
 
 
+async def stored_segments(video_id: str) -> list[Segment]:
+    """Rebuild a video's transcript lines from its chunks (the raw transcript isn't kept)."""
+    seen: dict[int, str] = {}
+    for c in await db.fetch_all("select segments from chunks where video_id = %s order by start_s", (video_id,)):
+        for start, text in c["segments"]:
+            seen.setdefault(int(float(start) * 10), text)
+    starts = sorted(seen)
+    return [
+        Segment(k / 10, ((starts[i + 1] if i + 1 < len(starts) else k + 50) - k) / 10, seen[k])
+        for i, k in enumerate(starts)
+    ]
+
+
 async def shadow_collection(source_id: str, target_s: int) -> str:
     """Copy a collection's videos and re-index them with fixed windows (ignoring chapters)."""
     title = f"[eval {target_s}s] {source_id}"
@@ -82,8 +96,8 @@ async def shadow_collection(source_id: str, target_s: int) -> str:
         return str(existing["id"])
     src = await db.fetch_one("select * from collections where id = %s", (source_id,))
     row = await db.fetch_one(
-        """insert into collections (user_id, source_url, title, video_count, total_seconds, status)
-           values (null, %s, %s, %s, %s, 'ready') returning id""",
+        """insert into collections (user_id, source_url, title, video_count, total_seconds, status, is_demo)
+           values (null, %s, %s, %s, %s, 'ready', false) returning id""",
         (src["source_url"], title, src["video_count"], src["total_seconds"]),
     )
     new_id = str(row["id"])
@@ -97,7 +111,7 @@ async def shadow_collection(source_id: str, target_s: int) -> str:
             (new_id, v["youtube_video_id"], v["title"], v["position"], v["duration_s"]),
         )
         print(f"  re-indexing {v['title'][:60]} at {target_s}s")
-        await index_video(copy, target_s=target_s, bounded=False)
+        await index_video(copy, await stored_segments(str(v["id"])), target_s=target_s, bounded=False)
     return new_id
 
 

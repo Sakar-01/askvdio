@@ -13,11 +13,22 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from app.services.transcripts import Segment
-
 _TAG = re.compile(r"\[[^\]]{1,30}\]|\([^)]{0,20}(music|applause|laughter|laughs|inaudible)[^)]{0,10}\)", re.I)
 _SPACES = re.compile(r"\s+")
 _SENTENCE_END = re.compile(r"[.!?…]['\"”]?$")
+
+
+@dataclass
+class Segment:
+    """One caption line as it arrives from the extension, a pasted transcript or YouTube."""
+
+    start: float
+    duration: float
+    text: str
+
+    @property
+    def end(self) -> float:
+        return self.start + self.duration
 
 
 @dataclass

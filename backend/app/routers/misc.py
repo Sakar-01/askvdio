@@ -1,58 +1,34 @@
-"""Videos (summary), chats/messages, usage, health."""
+"""Chats/messages, usage, personal keys, health."""
 
+import logging
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app import db
-from app.auth import CurrentUser, get_current_user, get_writable_user
-from app.rag.llm import LLMNotConfigured
-from app.rag.summarize import SummaryUnavailable, generate_summary, get_cached
+from app.auth import CurrentUser, get_current_user
 from app.services import api_keys, limits
 
 router = APIRouter()
+log = logging.getLogger("health")
+
+STORAGE_WARN_MB = 400
 
 
 @router.get("/health", tags=["meta"])
 async def health():
+    """Uptime check. Also warns in the logs when the free 500 MB database passes 400 MB."""
+    size_mb = None
     try:
-        await db.fetch_one("select 1 as ok")
+        row = await db.fetch_one("select public.database_size_mb() as mb")
+        size_mb = row["mb"]
         database = "ok"
     except Exception:  # noqa: BLE001
         database = "down"
-    return {"status": "ok", "database": database}
-
-
-@router.get("/videos/{video_id}/summary", tags=["videos"])
-async def video_summary(video_id: str, generate: bool = True, user: CurrentUser = Depends(get_current_user)):
-    """Cached summary, or generate one (counts toward the plan). generate=false only checks the cache."""
-    video = await db.fetch_one(
-        """select v.id from videos v join collections c on c.id = v.collection_id
-           where v.id = %s and c.user_id = %s""",
-        (video_id, user.id),
-    )
-    if video is None:
-        raise HTTPException(404, "Video not found")
-    cached = await get_cached(video_id)
-    if cached:
-        return {"cached": True, "summary": cached}
-    if not generate:
-        return {"cached": False, "summary": None}
-    await limits.check_and_count(user.id, "summaries")
-    try:
-        return {"cached": False, "summary": await generate_summary(video_id)}
-    except SummaryUnavailable as exc:
-        await limits.refund(user.id, "summaries")
-        raise HTTPException(409, str(exc)) from exc
-    except LLMNotConfigured as exc:
-        await limits.refund(user.id, "summaries")
-        raise HTTPException(503, "The AI service isn't configured on the server.") from exc
-    except Exception as exc:
-        await limits.refund(user.id, "summaries")
-        if "RateLimit" in type(exc).__name__:
-            raise HTTPException(429, "We're busy right now. Try again in a minute.") from exc
-        raise
+    if size_mb is not None and size_mb > STORAGE_WARN_MB:
+        log.warning("database is %d MB (free tier limit is 500 MB)", size_mb)
+    return {"status": "ok", "database": database, "storage_warning": bool(size_mb and size_mb > STORAGE_WARN_MB)}
 
 
 @router.get("/chats/{chat_id}/messages", tags=["chats"])
@@ -91,30 +67,16 @@ async def feedback(message_id: str, body: FeedbackIn, user: CurrentUser = Depend
 
 @router.get("/me/usage", tags=["me"])
 async def my_usage(user: CurrentUser = Depends(get_current_user)):
+    """Today's usage against the free limits."""
     usage = await limits.get_usage(user.id)
-    profile = await db.fetch_one("select name, waitlist_plan from profiles where id = %s", (user.id,))
-    return {
-        **usage,
-        "email": user.email,
-        "name": profile["name"] if profile else None,
-        "waitlist_plan": profile["waitlist_plan"] if profile else None,
-    }
-
-
-class WaitlistIn(BaseModel):
-    plan: Literal["pro", "creator"]
-
-
-@router.post("/me/waitlist", tags=["me"])
-async def join_waitlist(body: WaitlistIn, user: CurrentUser = Depends(get_writable_user)):
-    """Paid plans aren't live yet; record interest instead of charging."""
-    await limits.get_plan(user.id)  # ensures the profile row exists
-    await db.execute("update profiles set waitlist_plan = %s where id = %s", (body.plan, user.id))
-    return {"ok": True, "plan": body.plan}
+    profile = await db.fetch_one("select name from profiles where id = %s", (user.id,))
+    if profile is None:  # the signup trigger normally creates it
+        await db.execute("insert into profiles (id) values (%s) on conflict do nothing", (user.id,))
+    return {**usage, "email": user.email, "name": profile["name"] if profile else None}
 
 
 class ApiKeyIn(BaseModel):
-    name: str = "MCP key"
+    name: str = Field("MCP key", max_length=60)
 
 
 @router.get("/me/api-keys", tags=["me"])
@@ -123,9 +85,8 @@ async def list_api_keys(user: CurrentUser = Depends(get_current_user)):
 
 
 @router.post("/me/api-keys", status_code=201, tags=["me"])
-async def create_api_key(body: ApiKeyIn, user: CurrentUser = Depends(get_writable_user)):
-    """Returns the full key once; only its hash is stored."""
-    await limits.get_plan(user.id)
+async def create_api_key(body: ApiKeyIn, user: CurrentUser = Depends(get_current_user)):
+    """Returns the full key once; only its hash is stored. Used by MCP clients and the browser extension."""
     try:
         return await api_keys.create_key(user.id, body.name.strip()[:60] or "MCP key")
     except ValueError as exc:
@@ -133,6 +94,6 @@ async def create_api_key(body: ApiKeyIn, user: CurrentUser = Depends(get_writabl
 
 
 @router.delete("/me/api-keys/{key_id}", status_code=204, tags=["me"])
-async def revoke_api_key(key_id: str, user: CurrentUser = Depends(get_writable_user)):
+async def revoke_api_key(key_id: str, user: CurrentUser = Depends(get_current_user)):
     if not await api_keys.revoke_key(user.id, key_id):
         raise HTTPException(404, "Key not found")

@@ -1,17 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, History, MessageSquare, Plus, RotateCw, Sparkles, Trash2, Video as VideoIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, History, MessageSquare, Plus, Sparkles, Trash2, Video as VideoIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import type { SeekFn } from "@/components/app/AnswerText";
 import { ChatPanel, useAskStream } from "@/components/app/ChatPanel";
+import { ExpiryBadge } from "@/components/app/ExpiryBadge";
 import { Player, type PlayerHandle } from "@/components/app/Player";
-import { STAGE_LABEL, StatusBadge } from "@/components/app/StatusBadge";
 import { SummaryView } from "@/components/app/SummaryView";
 import { VideoList } from "@/components/app/VideoList";
-import { YoutubeBlockedNotice } from "@/components/app/YoutubeBlockedNotice";
 import { Button } from "@/components/ui/button";
-import { Progress, Skeleton, Spinner } from "@/components/ui/primitives";
+import { Skeleton } from "@/components/ui/primitives";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,8 +23,7 @@ import {
   TabsTrigger,
 } from "@/components/ui/radix";
 import { api, ApiError } from "@/lib/api";
-import { useIndexingRealtime } from "@/lib/realtime";
-import type { Message, Video } from "@/lib/types";
+import type { CollectionDetail, Message, Video } from "@/lib/types";
 import { cn, fmtHours } from "@/lib/utils";
 
 function useIsDesktop() {
@@ -43,44 +41,37 @@ function useIsDesktop() {
 const SUGGESTIONS_MULTI = ["Summarize video 1", "Where is the main idea first explained?", "What are the key takeaways?"];
 const SUGGESTIONS_SINGLE = ["Summarize this video", "What is the main argument?", "Where are examples given?"];
 
-export default function Workspace() {
-  const { id = "" } = useParams();
+/**
+ * Left: video list and chapters. Centre: player and summary. Right: chat.
+ * demo=true is the no-login demo library: no chat history, cached summaries only.
+ */
+export function WorkspaceView({
+  data,
+  demo = false,
+  back,
+  chatFooter,
+  onAsked,
+}: {
+  data: CollectionDetail;
+  demo?: boolean;
+  back?: ReactNode;
+  chatFooter?: ReactNode;
+  onAsked?: () => void;
+}) {
+  const id = data.id;
   const qc = useQueryClient();
   const isDesktop = useIsDesktop();
   const playerRef = useRef<PlayerHandle>(null);
 
-  const collection = useQuery({
-    queryKey: ["collection", id],
-    queryFn: () => api.collection(id),
-    refetchInterval: (q) => {
-      const s = q.state.data?.status;
-      return s === "queued" || s === "indexing" ? 4000 : false;
-    },
-  });
-  const data = collection.data;
-  const indexing = data?.status === "queued" || data?.status === "indexing";
-  useIndexingRealtime([["collection", id]], id, indexing);
-
-  // When indexing finishes, refresh the dashboard list too.
-  const prevStatus = useRef(data?.status);
-  useEffect(() => {
-    if (prevStatus.current && prevStatus.current !== data?.status) {
-      qc.invalidateQueries({ queryKey: ["collections"] });
-      if (data?.status === "ready" || data?.status === "partial") toast.success("Indexing finished. Ask away!");
-    }
-    prevStatus.current = data?.status;
-  }, [data?.status, qc]);
-
-  const videos = useMemo(() => data?.videos ?? [], [data]);
+  const videos = useMemo(() => data.videos, [data]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [playerVideo, setPlayerVideo] = useState<string | null>(null);
   const selected = videos.find((v) => v.id === selectedId) ?? null;
 
   useEffect(() => {
-    if (!selectedId && videos.length) {
-      const first = videos.find((v) => v.status === "ready") ?? videos[0];
-      setSelectedId(first.id);
-      setPlayerVideo(first.youtube_video_id);
+    if (videos.length && !videos.some((v) => v.id === selectedId)) {
+      setSelectedId(videos[0].id);
+      setPlayerVideo(videos[0].youtube_video_id);
     }
   }, [videos, selectedId]);
 
@@ -99,17 +90,28 @@ export default function Workspace() {
     [videos],
   );
 
-  // ----- chats -----
+  // ----- chats (signed-in only) -----
   const [chatId, setChatId] = useState<string | null>(null);
-  const chats = useQuery({ queryKey: ["chats", id], queryFn: () => api.chats(id) });
+  const chats = useQuery({ queryKey: ["chats", id], queryFn: () => api.chats(id), enabled: !demo });
   const ask = useAskStream({
-    path: `/collections/${id}/ask`,
+    path: demo ? `/demo/${id}/ask` : `/collections/${id}/ask`,
     onChatId: (cid) => {
       setChatId(cid);
       qc.invalidateQueries({ queryKey: ["chats", id] });
+    },
+    onDone: () => {
       qc.invalidateQueries({ queryKey: ["usage"] });
+      qc.invalidateQueries({ queryKey: ["demo-usage"] });
+      onAsked?.();
     },
   });
+
+  // A different collection (e.g. switching demo playlists) starts a fresh conversation.
+  const { setMessages } = ask;
+  useEffect(() => {
+    setChatId(null);
+    setMessages([]);
+  }, [id, setMessages]);
 
   const openChat = async (cid: string) => {
     setChatId(cid);
@@ -141,39 +143,10 @@ export default function Workspace() {
     }
   };
 
-  const retry = useMutation({
-    mutationFn: () => api.retryCollection(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["collection", id] }),
-    onError: (e: ApiError) => toast.error(e.message),
-  });
-
-  if (collection.isLoading) {
-    return (
-      <div className="grid gap-4 p-6 lg:grid-cols-[280px_1fr_380px]">
-        <Skeleton className="h-96" />
-        <Skeleton className="aspect-video" />
-        <Skeleton className="h-96" />
-      </div>
-    );
-  }
-  if (collection.isError || !data) {
-    return (
-      <div className="mx-auto max-w-md p-10 text-center">
-        <p className="text-sm text-destructive">{(collection.error as ApiError)?.message ?? "Not found"}</p>
-        <Button variant="link" asChild>
-          <Link to="/app">Back to collections</Link>
-        </Button>
-      </div>
-    );
-  }
-
-  const readyCount = videos.filter((v) => v.status === "ready").length;
-  const failedCount = videos.filter((v) => v.status === "failed").length;
-  const canAsk = readyCount > 0;
   const multiVideo = videos.length > 1;
-  const job = data.job;
+  const examples = data.example_questions?.length ? data.example_questions : multiVideo ? SUGGESTIONS_MULTI : SUGGESTIONS_SINGLE;
 
-  const chatHeader = (
+  const chatHeader = demo ? undefined : (
     <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3">
       <div className="flex min-w-0 items-center gap-2 text-sm font-medium">
         <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -207,6 +180,7 @@ export default function Workspace() {
             ) : (
               <p className="px-2 py-3 text-center text-xs text-muted-foreground">No previous chats</p>
             )}
+            <p className="px-2 pb-1 text-[11px] text-muted-foreground">Chats are kept for 2 days.</p>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={newChat}>
               <Plus /> New chat
@@ -224,69 +198,38 @@ export default function Workspace() {
     <ChatPanel
       className="h-full"
       header={chatHeader}
+      footer={chatFooter}
       messages={ask.messages}
       busy={ask.busy}
-      onSend={(q) => ask.send(q, { chat_id: chatId, video_id: selectedId })}
+      onSend={(q) => ask.send(q, demo ? { video_id: selectedId } : { chat_id: chatId, video_id: selectedId })}
       onStop={ask.stop}
       onSeek={onSeek}
-      onFeedback={onFeedback}
+      onFeedback={demo ? undefined : onFeedback}
       multiVideo={multiVideo}
-      disabled={!canAsk}
-      disabledReason="You can ask questions as soon as the first video is indexed."
-      suggestions={multiVideo ? SUGGESTIONS_MULTI : SUGGESTIONS_SINGLE}
-      placeholder={multiVideo ? `Ask across ${readyCount} videos…` : "Ask about this video…"}
+      suggestions={examples}
+      placeholder={multiVideo ? `Ask across ${videos.length} videos…` : "Ask about this video…"}
     />
   );
-  const summary = <SummaryView video={selected} onSeek={onSeek} />;
-  const list = <VideoList videos={videos} selectedId={selectedId} onSelect={selectVideo} onSeekChapter={(v, t) => onSeek(v.position, t, v.youtube_video_id)} />;
+  const summary = <SummaryView video={selected} onSeek={onSeek} demo={demo} />;
+  const list = (
+    <VideoList
+      videos={videos}
+      selectedId={selectedId}
+      onSelect={selectVideo}
+      onSeekChapter={(v, t) => onSeek(v.position, t, v.youtube_video_id)}
+    />
+  );
 
   return (
     <div className="flex h-full flex-col">
-      {/* header */}
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-2.5">
-        <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
-          <Link to="/app" aria-label="Back to collections">
-            <ArrowLeft />
-          </Link>
-        </Button>
+        {back}
         <h1 className="line-clamp-1 min-w-0 flex-1 font-semibold">{data.title}</h1>
         <span className="text-xs text-muted-foreground">
-          {readyCount}/{videos.length} videos · {fmtHours(data.total_seconds)}
+          {videos.length} video{videos.length !== 1 && "s"} · {fmtHours(data.total_seconds)}
         </span>
-        <StatusBadge status={data.status} />
+        <ExpiryBadge expiresAt={data.expires_at} />
       </div>
-
-      {indexing && (
-        <div className="shrink-0 border-b bg-primary/[0.03] px-4 py-2.5">
-          <div className="flex items-center gap-3 text-sm">
-            <Spinner className="h-3.5 w-3.5 text-primary" />
-            <span className="font-medium">{STAGE_LABEL[job?.stage ?? "queued"] ?? job?.stage}</span>
-            <span className="line-clamp-1 flex-1 text-muted-foreground">{job?.detail}</span>
-            <span className="font-mono text-xs tabular-nums">{job?.progress ?? 0}%</span>
-          </div>
-          <Progress value={job?.progress ?? 0} className="mt-2" />
-        </div>
-      )}
-
-      {data.youtube_blocked && !indexing && (
-        <YoutubeBlockedNotice onRetry={() => retry.mutate()} retrying={retry.isPending} />
-      )}
-
-      {(data.status === "failed" || failedCount > 0) && !indexing && !data.youtube_blocked && (
-        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b bg-destructive/5 px-4 py-2.5 text-sm">
-          <AlertTriangle className="h-4 w-4 text-destructive" />
-          <span className="flex-1">
-            {data.status === "failed"
-              ? job?.error || "Indexing failed."
-              : `${failedCount} video${failedCount > 1 ? "s" : ""} failed to index (often a temporary YouTube block).`}
-          </span>
-          {failedCount > 0 && (
-            <Button size="sm" variant="outline" onClick={() => retry.mutate()} disabled={retry.isPending}>
-              <RotateCw /> Retry failed
-            </Button>
-          )}
-        </div>
-      )}
 
       {isDesktop ? (
         <div className="grid min-h-0 flex-1 grid-cols-[280px_1fr_400px]">
@@ -338,5 +281,43 @@ export default function Workspace() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function Workspace() {
+  const { id = "" } = useParams();
+  const collection = useQuery({ queryKey: ["collection", id], queryFn: () => api.collection(id) });
+
+  if (collection.isLoading) {
+    return (
+      <div className="grid gap-4 p-6 lg:grid-cols-[280px_1fr_380px]">
+        <Skeleton className="h-96" />
+        <Skeleton className="aspect-video" />
+        <Skeleton className="h-96" />
+      </div>
+    );
+  }
+  if (collection.isError || !collection.data) {
+    return (
+      <div className="mx-auto max-w-md p-10 text-center">
+        <p className="text-sm text-muted-foreground">{(collection.error as ApiError)?.message ?? "Not found"}</p>
+        <p className="mt-1 text-xs text-muted-foreground">Videos are kept for 2 days. You can re-index it in one click.</p>
+        <Button variant="link" asChild>
+          <Link to="/app">Back to library</Link>
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <WorkspaceView
+      data={collection.data}
+      back={
+        <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
+          <Link to="/app" aria-label="Back to library">
+            <ArrowLeft />
+          </Link>
+        </Button>
+      }
+    />
   );
 }
