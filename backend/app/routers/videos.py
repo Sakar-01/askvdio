@@ -1,9 +1,13 @@
 """Adding videos (from the extension or a pasted transcript) and video summaries."""
 
+import asyncio
+import json
+import logging
 import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from app import db
@@ -16,6 +20,7 @@ from app.services.transcript_text import TranscriptError, normalize, parse_paste
 from app.services.youtube import YouTubeError, parse_youtube_url
 
 router = APIRouter(prefix="/videos", tags=["videos"])
+log = logging.getLogger("videos")
 
 _VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _PLAYLIST_ID = re.compile(r"^[A-Za-z0-9_-]{10,64}$")
@@ -69,8 +74,11 @@ class ImportIn(BaseModel):
 
 
 @router.post("/import", status_code=201)
-async def import_transcript(body: ImportIn, user: CurrentUser = Depends(get_current_user)):
-    """Receive a timestamped transcript, check limits, chunk, embed and store it."""
+async def import_transcript(body: ImportIn, stream: bool = False, user: CurrentUser = Depends(get_current_user)):
+    """Receive a timestamped transcript, check limits, chunk, embed and store it.
+
+    stream=true answers with NDJSON lines while indexing: {"progress", "stage"} updates, then
+    {"result": ...} or {"error": {"status", "code", "message"}}."""
     try:
         segments = normalize((s.start, s.text) for s in body.segments)
     except TranscriptError as exc:
@@ -85,8 +93,56 @@ async def import_transcript(body: ImportIn, user: CurrentUser = Depends(get_curr
         source=body.source,
     )
     playlist = body.playlist
-    result = await import_video(user.id, video, playlist.id if playlist else None, playlist.title if playlist else None)
+    args = (user.id, video, playlist.id if playlist else None, playlist.title if playlist else None)
+    if stream:
+        return StreamingResponse(
+            _import_stream(user.id, args),
+            media_type="application/x-ndjson",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+    result = await import_video(*args)
     return {**result, "usage": (await limits.get_usage(user.id))["used"]}
+
+
+async def _import_stream(user_id: str, args: tuple):
+    loop = asyncio.get_running_loop()
+    updates: asyncio.Queue[tuple[float, str]] = asyncio.Queue()
+
+    def on_progress(fraction: float, stage: str) -> None:  # called from embedding threads
+        loop.call_soon_threadsafe(updates.put_nowait, (fraction, stage))
+
+    # Not cancelled if the client goes away, so the video still finishes indexing.
+    task = asyncio.create_task(import_video(*args, on_progress=on_progress))
+    last = -1
+    while not task.done():
+        getter = asyncio.ensure_future(updates.get())
+        await asyncio.wait({getter, task}, timeout=15, return_when=asyncio.FIRST_COMPLETED)
+        if not getter.done():
+            getter.cancel()
+            if not task.done():
+                yield _line({"progress": None, "stage": None})  # keep-alive
+            continue
+        fraction, stage = getter.result()
+        percent = int(fraction * 100)
+        if percent != last:
+            last = percent
+            yield _line({"progress": round(fraction, 3), "stage": stage})
+    try:
+        result = task.result()
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}
+        yield _line({"error": {"status": exc.status_code, "code": detail.get("code"), "message": detail.get("message")}})
+        return
+    except Exception:
+        log.exception("import failed")
+        yield _line({"error": {"status": 500, "code": "server_error", "message": "Indexing failed. Try again."}})
+        return
+    usage = (await limits.get_usage(user_id))["used"]
+    yield _line({"result": {**result, "usage": usage}})
+
+
+def _line(obj: dict) -> str:
+    return json.dumps(obj) + "\n"
 
 
 class PasteIn(BaseModel):

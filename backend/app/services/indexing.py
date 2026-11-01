@@ -6,9 +6,10 @@ videos are appended to the user's collection for it."""
 
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
@@ -56,13 +57,24 @@ async def index_video(
     segments: Sequence[Segment],
     target_s: float | None = None,
     bounded: bool = True,
+    on_progress: Callable[[float, str], None] | None = None,
 ) -> int:
     """Chunk, embed and store one video's transcript. Returns the chunk count.
 
-    bounded=False ignores chapters/topic shifts (used by eval chunk-size experiments)."""
+    bounded=False ignores chapters/topic shifts (used by eval chunk-size experiments).
+    on_progress(fraction, stage) may be called from a worker thread."""
     settings = get_settings()
     chapters = (video["chapters"] or []) if bounded else []
-    embed_fn = embed_passages if settings.topic_split and bounded else None
+    report = on_progress or (lambda _f, _s: None)
+    # Without chapters, finding topic shifts embeds ~30 s blocks first (about 2/3 of the work).
+    topic_split = settings.topic_split and bounded and not chapters
+    embed_fn = (
+        partial(embed_passages, on_progress=lambda done, total: report(0.05 + 0.55 * done / total, "Finding topics"))
+        if topic_split
+        else None
+    )
+    split_end = 0.6 if topic_split else 0.05
+    report(0.02, "Splitting transcript")
     target = target_s or settings.chunk_target_s
     chunks = await asyncio.to_thread(
         build_chunks,
@@ -77,7 +89,11 @@ async def index_video(
         raise no_transcript()
     # Prefix chapter + title so short chunks still carry context for retrieval.
     texts = [f"{video['title']}. {c.chapter or ''}. {c.text}" for c in chunks]
-    vectors = await aembed_passages(texts)
+    report(split_end, "Embedding")
+    vectors = await aembed_passages(
+        texts, on_progress=lambda done, total: report(split_end + (0.95 - split_end) * done / total, "Embedding")
+    )
+    report(0.96, "Saving")
 
     async with db.connection() as conn:
         async with conn.transaction():
@@ -191,7 +207,11 @@ async def _existing(user_id: str, youtube_video_id: str, playlist_id: str | None
 
 
 async def import_video(
-    user_id: str, v: VideoIn, playlist_id: str | None = None, playlist_title: str | None = None
+    user_id: str,
+    v: VideoIn,
+    playlist_id: str | None = None,
+    playlist_title: str | None = None,
+    on_progress: Callable[[float, str], None] | None = None,
 ) -> dict:
     settings = get_settings()
     if not v.segments:
@@ -230,7 +250,7 @@ async def import_video(
                         conn, user_id=user_id, title=title or "Untitled", playlist_id=playlist_id, source_url=url
                     )
                 video = await add_video(conn, collection, v)
-        chunks = await index_video(video, v.segments)
+        chunks = await index_video(video, v.segments, on_progress=on_progress)
     except Exception:
         await limits.refund_video(user_id)
         if video is not None:
