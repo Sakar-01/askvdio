@@ -31,7 +31,7 @@ def stubs(monkeypatch):
 
     monkeypatch.setattr(api_keys, "user_for_key", user_for_key)
     monkeypatch.setattr(mcp_server, "_ready_collections", ready_collections)
-    monkeypatch.setattr(mcp_server, "_videos", videos)
+    monkeypatch.setattr(mcp_server, "ready_videos", videos)
 
 
 @asynccontextmanager

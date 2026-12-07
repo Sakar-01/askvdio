@@ -11,6 +11,7 @@ from app.config import get_settings
 from app.rag import llm as llms
 from app.rag.prompts import SUMMARY_MAP_SYSTEM, SUMMARY_REDUCE_SYSTEM
 from app.rag.retrieval import fmt_time
+from app.services.indexing import transcript_lines
 
 MAX_SECTION_CHARS = 12_000
 MAX_SECTIONS = 15
@@ -87,14 +88,7 @@ async def generate_summary(video_id: str) -> dict:
         raise SummaryUnavailable("Video not found")
     if video["status"] != "ready":
         raise SummaryUnavailable("This video isn't indexed yet")
-    chunks = await db.fetch_all(
-        "select segments from chunks where video_id = %s order by start_s", (video_id,)
-    )
-    seen: dict[int, str] = {}
-    for c in chunks:
-        for start, text in c["segments"]:
-            seen.setdefault(int(float(start) * 10), text)
-    lines = [(k / 10, v) for k, v in sorted(seen.items())]
+    lines = await transcript_lines(video_id)
     if not lines:
         raise SummaryUnavailable("No transcript for this video")
 
@@ -104,7 +98,7 @@ async def generate_summary(video_id: str) -> dict:
     outline = "\n".join(
         f"{c['title']} ({fmt_time(c['start_s'])}): " + " ".join(p["text"] for p in c["points"]) for c in chapters
     )
-    reduce_llm = llms._make(get_settings().groq_answer_model, 0.2, get_settings().summary_max_tokens, json_mode=True)
+    reduce_llm = llms.make_llm(get_settings().groq_answer_model, 0.2, get_settings().summary_max_tokens, json_mode=True)
     reduced = await llms.ajson(
         reduce_llm,
         [SystemMessage(SUMMARY_REDUCE_SYSTEM), HumanMessage(f'Video title: {video["title"]}\n\n{outline}')],

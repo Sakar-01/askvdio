@@ -18,6 +18,7 @@ from app import db
 from app.rag.graph import answer_question, search_moments
 from app.rag.llm import LLMNotConfigured
 from app.services import limits
+from app.services.indexing import ready_videos
 
 log = logging.getLogger("ask")
 
@@ -33,14 +34,6 @@ def _error_message(exc: Exception) -> str:
     if isinstance(exc, LLMNotConfigured):
         return "The AI service isn't configured on the server."
     return _FRIENDLY_ERROR
-
-
-async def ready_videos(collection_id: str) -> list[dict]:
-    return await db.fetch_all(
-        """select id, position, title, youtube_video_id, duration_s, status
-           from videos where collection_id = %s and status = 'ready' order by position""",
-        (collection_id,),
-    )
 
 
 def sse_answer(

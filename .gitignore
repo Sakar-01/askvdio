@@ -11,3 +11,4 @@ backend/eval/testset.json
 backend/eval/results.json
 .vercel
 docs
+INTERVIEW.md

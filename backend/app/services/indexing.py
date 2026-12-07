@@ -107,8 +107,27 @@ async def index_video(
                         for c, vec in zip(chunks, vectors)
                     ],
                 )
-            await conn.execute("update videos set status = 'ready', skip_reason = null where id = %s", (video["id"],))
+            await conn.execute("update videos set status = 'ready' where id = %s", (video["id"],))
     return len(chunks)
+
+
+async def ready_videos(collection_id: str) -> list[dict]:
+    """A collection's searchable videos, in playlist order."""
+    return await db.fetch_all(
+        """select id, position, title, youtube_video_id, duration_s, status
+           from videos where collection_id = %s and status = 'ready' order by position""",
+        (collection_id,),
+    )
+
+
+async def transcript_lines(video_id: str) -> list[tuple[float, str]]:
+    """Rebuild a video's transcript as (start_s, text) lines from its chunks.
+    The raw transcript isn't stored; overlapping chunks repeat lines, so dedupe by start time."""
+    seen: dict[int, str] = {}
+    for c in await db.fetch_all("select segments from chunks where video_id = %s order by start_s", (video_id,)):
+        for start, text in c["segments"]:
+            seen.setdefault(int(float(start) * 10), text)
+    return [(k / 10, text) for k, text in sorted(seen.items())]
 
 
 async def complete_metadata(v: VideoIn) -> VideoIn:

@@ -23,8 +23,8 @@ class Settings(BaseSettings):
     summary_max_tokens: int = 1200
     llm_reasoning_effort: str = "low"
 
-    # YouTube Data API (optional): fills in title, duration and chapters for pasted
-    # transcripts and playlist details. The server never requests pages from YouTube.
+    # YouTube Data API (optional): fills in title, duration and chapters when the
+    # transcript arrives without them. The server never requests pages from YouTube.
     youtube_api_key: str = ""
 
     # Embeddings
