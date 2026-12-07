@@ -16,7 +16,7 @@ _VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 
 class YouTubeError(Exception):
-    """User-facing error (bad URL, private playlist, API failure)."""
+    """User-facing error for a link that isn't a YouTube video or playlist."""
 
 
 @dataclass
@@ -39,20 +39,6 @@ class VideoMeta:
     thumbnail_url: str | None
     description: str = ""
     chapters: list[Chapter] = field(default_factory=list)
-    skip_reason: str | None = None
-
-
-@dataclass
-class CollectionMeta:
-    kind: str
-    youtube_playlist_id: str | None
-    title: str
-    thumbnail_url: str | None
-    videos: list[VideoMeta]
-
-    @property
-    def total_seconds(self) -> int:
-        return sum(v.duration_s for v in self.videos if not v.skip_reason)
 
 
 def parse_youtube_url(url: str) -> ParsedUrl:
@@ -130,31 +116,7 @@ def _best_thumb(thumbs: dict) -> str | None:
     return None
 
 
-async def _get(client: httpx.AsyncClient, path: str, **params) -> dict:
-    key = get_settings().youtube_api_key
-    if not key:
-        raise YouTubeError("YOUTUBE_API_KEY is not configured on the server.")
-    resp = await client.get(f"{API}/{path}", params={**params, "key": key})
-    if resp.status_code == 404:
-        raise YouTubeError("Playlist or video not found. Is it private?")
-    if resp.status_code >= 400:
-        reason = resp.json().get("error", {}).get("message", resp.text[:200])
-        raise YouTubeError(f"YouTube API error: {reason}")
-    return resp.json()
-
-
-async def _videos_details(client: httpx.AsyncClient, ids: list[str]) -> dict[str, dict]:
-    out: dict[str, dict] = {}
-    for i in range(0, len(ids), 50):
-        data = await _get(client, "videos", part="snippet,contentDetails,status", id=",".join(ids[i : i + 50]))
-        for item in data.get("items", []):
-            out[item["id"]] = item
-    return out
-
-
-def _to_video_meta(vid: str, item: dict | None, fallback_title: str = "") -> VideoMeta:
-    if item is None:
-        return VideoMeta(vid, fallback_title or "Unavailable video", 0, None, skip_reason="Video is private or deleted")
+def _to_video_meta(vid: str, item: dict) -> VideoMeta:
     sn, cd = item["snippet"], item["contentDetails"]
     duration = parse_iso_duration(cd.get("duration", ""))
     meta = VideoMeta(
@@ -165,10 +127,6 @@ def _to_video_meta(vid: str, item: dict | None, fallback_title: str = "") -> Vid
         description=sn.get("description", ""),
     )
     meta.chapters = parse_chapters(meta.description, duration)
-    if sn.get("liveBroadcastContent") in ("live", "upcoming") or duration == 0:
-        meta.skip_reason = "Live or upcoming stream (no replay yet)"
-    elif item.get("status", {}).get("privacyStatus") == "private":
-        meta.skip_reason = "Video is private"
     return meta
 
 
@@ -178,57 +136,16 @@ def thumbnail_for(youtube_video_id: str) -> str:
 
 async def fetch_video_meta(youtube_video_id: str) -> VideoMeta | None:
     """Title, duration and chapters from the Data API, or None if no key is set or it fails."""
-    if not get_settings().youtube_api_key:
+    key = get_settings().youtube_api_key
+    if not key:
         return None
     try:
         async with httpx.AsyncClient(timeout=10) as client:
-            item = (await _videos_details(client, [youtube_video_id])).get(youtube_video_id)
-    except (YouTubeError, httpx.HTTPError):
+            resp = await client.get(
+                f"{API}/videos", params={"part": "snippet,contentDetails", "id": youtube_video_id, "key": key}
+            )
+            resp.raise_for_status()
+            items = resp.json().get("items", [])
+    except httpx.HTTPError:
         return None
-    return _to_video_meta(youtube_video_id, item) if item else None
-
-
-async def fetch_collection_meta(url: str, max_videos: int = 500) -> CollectionMeta:
-    parsed = parse_youtube_url(url)
-    async with httpx.AsyncClient(timeout=20) as client:
-        if parsed.kind == "video":
-            details = await _videos_details(client, [parsed.id])
-            if parsed.id not in details:
-                raise YouTubeError("Video not found. It may be private or deleted.")
-            v = _to_video_meta(parsed.id, details[parsed.id])
-            return CollectionMeta("video", None, v.title, v.thumbnail_url, [v])
-
-        pl = await _get(client, "playlists", part="snippet", id=parsed.id)
-        if not pl.get("items"):
-            raise YouTubeError("Playlist not found. Is it private?")
-        snippet = pl["items"][0]["snippet"]
-
-        entries: list[tuple[str, str]] = []
-        token = None
-        while len(entries) < max_videos:
-            params = {"part": "snippet", "playlistId": parsed.id, "maxResults": 50}
-            if token:
-                params["pageToken"] = token
-            page = await _get(client, "playlistItems", **params)
-            for it in page.get("items", []):
-                rid = it["snippet"].get("resourceId", {})
-                if rid.get("kind") == "youtube#video":
-                    entries.append((rid["videoId"], it["snippet"].get("title", "")))
-            token = page.get("nextPageToken")
-            if not token:
-                break
-
-        # Playlists can contain the same video twice; keep first occurrence.
-        seen: set[str] = set()
-        entries = [e for e in entries[:max_videos] if not (e[0] in seen or seen.add(e[0]))]
-        details = await _videos_details(client, [vid for vid, _ in entries])
-        videos = [_to_video_meta(vid, details.get(vid), title) for vid, title in entries]
-        if not videos:
-            raise YouTubeError("This playlist has no videos.")
-        return CollectionMeta(
-            "playlist",
-            parsed.id,
-            snippet.get("title", "Untitled playlist"),
-            _best_thumb(snippet.get("thumbnails", {})) or videos[0].thumbnail_url,
-            videos,
-        )
+    return _to_video_meta(youtube_video_id, items[0]) if items else None

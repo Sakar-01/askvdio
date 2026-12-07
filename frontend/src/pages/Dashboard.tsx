@@ -73,8 +73,8 @@ function ExtensionHint() {
       </div>
       <div className="flex gap-2">
         <Button asChild variant="outline">
-          <a href={BRAND.extensionUrl} target="_blank" rel="noreferrer">
-            Get the extension
+          <a href={BRAND.extensionUrl} download>
+            Download the extension
           </a>
         </Button>
         <Button asChild>
@@ -157,9 +157,6 @@ export default function Dashboard() {
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-2">
             <PasteTranscriptDialog trigger={pasteButton} />
-            <Button asChild variant="ghost">
-              <Link to="/demo">Try the demo library</Link>
-            </Button>
           </div>
         </div>
       ) : (

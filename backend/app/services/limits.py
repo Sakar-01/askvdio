@@ -1,5 +1,5 @@
-"""Daily free limits. Counters live in the usage table, keyed by user id, "ip:<addr>"
-for guests, or "global" for the shared AI cap. Days run midnight to midnight IST."""
+"""Daily free limits. Counters live in the usage table, keyed by user id, or
+"global" for the shared AI cap. Days run midnight to midnight IST."""
 
 from datetime import date, datetime, timedelta, timezone
 
@@ -19,10 +19,6 @@ def today() -> date:
 def resets_at() -> datetime:
     """Next midnight IST, when the daily counters start over."""
     return datetime.combine(today() + timedelta(days=1), datetime.min.time(), IST)
-
-
-def guest_key(ip: str) -> str:
-    return f"ip:{ip}"
 
 
 class LimitExceeded(HTTPException):
@@ -93,14 +89,12 @@ async def global_ai_available() -> bool:
     return (await _row(GLOBAL))["ai_answers"] < get_settings().global_ai_answers_per_day
 
 
-async def take_ai_answer(key: str, guest: bool = False) -> str | None:
-    """Reserve one AI answer for this user/guest. Returns None if allowed, otherwise the
+async def take_ai_answer(key: str) -> str | None:
+    """Reserve one AI answer for this user. Returns None if allowed, otherwise the
     reason AI answers are paused (the caller falls back to search-only results)."""
     settings = get_settings()
-    limit = settings.guest_ai_answers_per_day if guest else settings.user_ai_answers_per_day
+    limit = settings.user_ai_answers_per_day
     if not await _take(key, "ai_answers", limit):
-        if guest:
-            return f"You've used the {limit} free AI answers for today. Sign in for {settings.user_ai_answers_per_day} a day."
         return f"You've used your {limit} AI answers for today."
     if not await _take(GLOBAL, "ai_answers", settings.global_ai_answers_per_day):
         await _give_back(key, "ai_answers")

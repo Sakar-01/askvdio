@@ -23,7 +23,7 @@ from app.rag.retrieval import best_moment, fmt_time, search
 from app.rag.summarize import SummaryUnavailable, generate_summary, get_cached
 from app.services import api_keys, limits
 from app.services.embeddings import aembed_query
-from app.services.indexing import ACTIVE
+from app.services.indexing import ACTIVE, ready_videos
 from app.services.youtube import YouTubeError, parse_youtube_url
 
 INSTRUCTIONS = """Search the user's indexed YouTube videos and playlists.
@@ -80,14 +80,6 @@ async def _resolve_collection(user_id: str, ref: str | None) -> dict:
     raise ToolError(f'"{ref}" matches several collections: ' + "; ".join(f"{c['title']} (id {c['id']})" for c in matches))
 
 
-async def _videos(collection_id: str) -> list[dict]:
-    return await db.fetch_all(
-        """select id, position, title, youtube_video_id, duration_s, status
-           from videos where collection_id = %s and status = 'ready' order by position""",
-        (collection_id,),
-    )
-
-
 def _linkify(answer: str, videos: list[dict]) -> str:
     by_pos = {v["position"]: v for v in videos}
 
@@ -133,7 +125,7 @@ def build_mcp() -> MCPServer:
     async def list_my_videos() -> list[dict]:
         out = []
         for c in await _ready_collections(_user_id()):
-            videos = await _videos(str(c["id"]))
+            videos = await ready_videos(str(c["id"]))
             out.append(
                 {
                     "id": str(c["id"]),
@@ -184,7 +176,7 @@ def build_mcp() -> MCPServer:
     async def ask_videos(collection: str | None, question: str) -> dict:
         user_id = _user_id()
         c = await _resolve_collection(user_id, collection)
-        videos = await _videos(str(c["id"]))
+        videos = await ready_videos(str(c["id"]))
         paused = await limits.take_ai_answer(user_id)
         if paused:
             result = await search_moments(str(c["id"]), question, videos)

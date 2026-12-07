@@ -31,7 +31,7 @@ from app.rag.citations import CITATION
 from app.rag.graph import answer_question
 from app.rag.retrieval import retrieve
 from app.services.chunking import Segment
-from app.services.indexing import index_video
+from app.services.indexing import index_video, ready_videos, transcript_lines
 
 HERE = Path(__file__).parent
 
@@ -76,15 +76,11 @@ EXPERIMENTS: dict[str, list[Experiment]] = {
 
 
 async def stored_segments(video_id: str) -> list[Segment]:
-    """Rebuild a video's transcript lines from its chunks (the raw transcript isn't kept)."""
-    seen: dict[int, str] = {}
-    for c in await db.fetch_all("select segments from chunks where video_id = %s order by start_s", (video_id,)):
-        for start, text in c["segments"]:
-            seen.setdefault(int(float(start) * 10), text)
-    starts = sorted(seen)
+    """Transcript lines as Segments (each lasts until the next line starts; the last gets 5 s)."""
+    lines = await transcript_lines(video_id)
     return [
-        Segment(k / 10, ((starts[i + 1] if i + 1 < len(starts) else k + 50) - k) / 10, seen[k])
-        for i, k in enumerate(starts)
+        Segment(start, (lines[i + 1][0] if i + 1 < len(lines) else start + 5) - start, text)
+        for i, (start, text) in enumerate(lines)
     ]
 
 
@@ -96,8 +92,8 @@ async def shadow_collection(source_id: str, target_s: int) -> str:
         return str(existing["id"])
     src = await db.fetch_one("select * from collections where id = %s", (source_id,))
     row = await db.fetch_one(
-        """insert into collections (user_id, source_url, title, video_count, total_seconds, status, is_demo)
-           values (null, %s, %s, %s, %s, 'ready', false) returning id""",
+        """insert into collections (user_id, source_url, title, video_count, total_seconds, status)
+           values (null, %s, %s, %s, %s, 'ready') returning id""",
         (src["source_url"], title, src["video_count"], src["total_seconds"]),
     )
     new_id = str(row["id"])
@@ -107,7 +103,7 @@ async def shadow_collection(source_id: str, target_s: int) -> str:
     for v in videos:
         copy = await db.fetch_one(
             """insert into videos (collection_id, youtube_video_id, title, position, duration_s, chapters, status)
-               values (%s, %s, %s, %s, %s, '[]'::jsonb, 'pending') returning *""",
+               values (%s, %s, %s, %s, %s, '[]'::jsonb, 'processing') returning *""",
             (new_id, v["youtube_video_id"], v["title"], v["position"], v["duration_s"]),
         )
         print(f"  re-indexing {v['title'][:60]} at {target_s}s")
@@ -122,18 +118,11 @@ async def resolve_collections(testset: dict, variant: str | None) -> dict[str, s
     return {k: await shadow_collection(v, int(variant)) for k, v in mapping.items()}
 
 
-async def videos_for(collection_id: str) -> list[dict]:
-    return await db.fetch_all(
-        "select id, position, title, youtube_video_id, duration_s, status from videos where collection_id = %s order by position",
-        (collection_id,),
-    )
-
-
 async def judge_correct(q: dict, answer: str) -> bool | None:
     if not q.get("reference"):
         return None
     data = await llms.ajson(
-        llms._make(get_settings().groq_answer_model, 0.0, get_settings().answer_max_tokens, json_mode=True),
+        llms.make_llm(get_settings().groq_answer_model, 0.0, get_settings().answer_max_tokens, json_mode=True),
         [
             SystemMessage(JUDGE_SYSTEM),
             HumanMessage(f"Question: {q['question']}\nReference: {q['reference']}\nAnswer: {answer}"),
@@ -153,7 +142,7 @@ async def judge_support(answer: str, sources: list[dict]) -> list[bool]:
         return []
     numbered = "\n\n".join(f"{i}. Claim: {c}\n   Excerpt: {e[:600]}" for i, (c, e) in enumerate(claims, 1))
     data = await llms.ajson(
-        llms._make(get_settings().groq_answer_model, 0.0, get_settings().answer_max_tokens, json_mode=True),
+        llms.make_llm(get_settings().groq_answer_model, 0.0, get_settings().answer_max_tokens, json_mode=True),
         [SystemMessage(SUPPORT_SYSTEM), HumanMessage(numbered)],
     )
     out = [bool(x) for x in data.get("supported", [])]
@@ -261,7 +250,7 @@ async def main(args) -> None:
         for exp in EXPERIMENTS[group]:
             print(f"== {exp.name}")
             mapping = await resolve_collections(testset, exp.chunk_variant)
-            video_cache = {cid: await videos_for(cid) for cid in set(mapping.values())}
+            video_cache = {cid: await ready_videos(cid) for cid in set(mapping.values())}
             rows = []
             for q in questions:
                 cid = mapping[q["collection"]]

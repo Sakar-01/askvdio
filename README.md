@@ -8,9 +8,21 @@ Runs entirely on free tiers: transcripts are captured in the user's own browser,
 extension/  Manifest V3 browser extension: "Index this video" / "Index playlist" on YouTube
 frontend/   React + Vite + TS, Tailwind, shadcn-style UI, TanStack Query, react-youtube
 backend/    FastAPI, LangGraph query graph, fastembed (bge-small), MCP server
-supabase/   SQL migrations: RLS, pgvector + full-text hybrid search, daily cleanup (pg_cron)
+supabase/   schema.sql: tables, pgvector + full-text hybrid search, daily cleanup (pg_cron)
 render.yaml Render blueprint for the backend
 ```
+
+### Architecture at a glance
+
+| Piece | Runs on | Job |
+|---|---|---|
+| Browser extension | User's Chrome | Reads the YouTube transcript and sends it to the backend |
+| Frontend (React) | Vercel | Library, chat, video player, settings |
+| Backend (FastAPI) | Render | Chunk + embed transcripts, answer questions (LangGraph + Groq), MCP server |
+| Database | Supabase | Postgres + pgvector (the RAG index), login, nightly cleanup |
+| LLM | Groq API | `gpt-oss-120b` writes answers, `gpt-oss-20b` routes and grades |
+
+New to the project? [INTERVIEW.md](INTERVIEW.md) explains every piece in plain words.
 
 ## How videos get in
 
@@ -18,24 +30,22 @@ render.yaml Render blueprint for the backend
 |---|---|
 | Browser extension | On a YouTube video, click **Index this video**. The extension reads the transcript in the browser and sends the timestamped text to `POST /videos/import`. See [extension/README.md](extension/README.md). |
 | Paste transcript | Copy YouTube's **Show transcript** text and paste it in the app. `POST /videos/parse-transcript` parses the timestamps. |
-| Demo library | 2-3 playlists indexed in advance from your laptop with `scripts/seed_demo.py`. Never expire, no login needed. |
 
 ## Free limits
 
 Configured in `backend/app/config.py` (env vars override). Days run midnight to midnight IST.
 
-| Limit | Guest | Signed in |
-|---|---|---|
-| Add videos | No (demo library only) | Yes |
-| Max length per video | - | 2 hours |
-| Videos added per day | - | 5 |
-| Playlist size per import | - | 10 videos |
-| Video kept for | - | 2 days |
-| AI answers per day | 5 | 30 |
+| Limit | Free account |
+|---|---|
+| Max length per video | 2 hours |
+| Videos added per day | 5 |
+| Playlist size per import | 10 videos |
+| Video kept for | 2 days |
+| AI answers per day | 30 |
 
 `GLOBAL_AI_ANSWERS_PER_DAY` stops AI answers for everyone before Groq's free daily quota runs out. When any AI cap
 is hit (or Groq returns a rate limit), questions get **search-only** results: matching moments with timestamps and
-snippets, no Groq call. A pg_cron job (`0003_extension_free_limits.sql`) deletes expired videos, old chats and usage
+snippets, no Groq call. A pg_cron job (end of `supabase/schema.sql`) deletes expired videos, old chats and usage
 rows every night at 03:30 IST.
 
 ## How it works
@@ -66,7 +76,7 @@ route ─qa─► retrieve ─► grade ─relevant─► generate ─► verify
 `backend/app/mcp_server.py` serves the MCP server at `POST /mcp` on the same FastAPI app. It uses stateless
 streamable HTTP and is built with the official `mcp` SDK v2. Clients authenticate with a personal API key
 (`Authorization: Bearer sk_askv_…`), created under Settings. Only a SHA-256 hash of each key is stored
-(`supabase/migrations/0002_api_keys.sql`).
+(`api_keys` table in `supabase/schema.sql`).
 
 | Tool | What it does | Uses quota |
 |---|---|---|
@@ -81,8 +91,8 @@ and Claude Code.
 ## Setup
 
 ### 1. Supabase
-1. Create a project. Enable the `pg_cron` extension (Database → Extensions), then run the migrations in
-   `supabase/migrations/` in order (0001, 0002, 0003) in the SQL editor.
+1. Create a project. Enable the `pg_cron` extension (Database → Extensions), then paste
+   `supabase/schema.sql` into the SQL editor and run it once. (`supabase/migrations/_archive/` is history only.)
 2. Auth → Providers: enable Email and Google (Google needs an OAuth client from Google Cloud).
 3. Auth → URL configuration: add `http://localhost:5173` (and your Vercel URL) to the redirect URLs.
 
@@ -106,13 +116,6 @@ npm run dev
 
 ### 4. Extension
 Load `extension/` unpacked (see [extension/README.md](extension/README.md)), then Settings → Connect extension.
-
-### 5. Demo library (no-login `/demo` and the homepage strip)
-Run once per playlist, from your machine (needs `YOUTUBE_API_KEY`; uses `youtube-transcript-api` from requirements-dev):
-```bash
-cd backend
-python -m scripts.seed_demo "https://www.youtube.com/playlist?list=..." --summaries   --questions "Where is backpropagation explained?" "What is a loss function?" "Summarize video 1"
-```
 
 ## Evaluation
 ```bash

@@ -57,7 +57,7 @@ export function Navbar() {
                 <Link to="/login">Log in</Link>
               </Button>
               <Button asChild size="sm" className="hidden sm:inline-flex">
-                <Link to="/demo">Try live demo</Link>
+                <Link to="/signup">Sign up</Link>
               </Button>
             </>
           )}
@@ -86,7 +86,7 @@ export function Navbar() {
                 <Link to="/login">Log in</Link>
               </Button>
               <Button asChild>
-                <Link to="/demo">Try live demo</Link>
+                <Link to="/signup">Sign up</Link>
               </Button>
             </div>
           )}

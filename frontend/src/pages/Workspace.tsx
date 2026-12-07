@@ -41,21 +41,14 @@ function useIsDesktop() {
 const SUGGESTIONS_MULTI = ["Summarize video 1", "Where is the main idea first explained?", "What are the key takeaways?"];
 const SUGGESTIONS_SINGLE = ["Summarize this video", "What is the main argument?", "Where are examples given?"];
 
-/**
- * Left: video list and chapters. Centre: player and summary. Right: chat.
- * demo=true is the no-login demo library: no chat history, cached summaries only.
- */
+/** Left: video list and chapters. Centre: player and summary. Right: chat. */
 export function WorkspaceView({
   data,
-  demo = false,
   back,
-  chatFooter,
   onAsked,
 }: {
   data: CollectionDetail;
-  demo?: boolean;
   back?: ReactNode;
-  chatFooter?: ReactNode;
   onAsked?: () => void;
 }) {
   const id = data.id;
@@ -90,23 +83,22 @@ export function WorkspaceView({
     [videos],
   );
 
-  // ----- chats (signed-in only) -----
+  // ----- chats -----
   const [chatId, setChatId] = useState<string | null>(null);
-  const chats = useQuery({ queryKey: ["chats", id], queryFn: () => api.chats(id), enabled: !demo });
+  const chats = useQuery({ queryKey: ["chats", id], queryFn: () => api.chats(id) });
   const ask = useAskStream({
-    path: demo ? `/demo/${id}/ask` : `/collections/${id}/ask`,
+    path: `/collections/${id}/ask`,
     onChatId: (cid) => {
       setChatId(cid);
       qc.invalidateQueries({ queryKey: ["chats", id] });
     },
     onDone: () => {
       qc.invalidateQueries({ queryKey: ["usage"] });
-      qc.invalidateQueries({ queryKey: ["demo-usage"] });
       onAsked?.();
     },
   });
 
-  // A different collection (e.g. switching demo playlists) starts a fresh conversation.
+  // A different collection starts a fresh conversation.
   const { setMessages } = ask;
   useEffect(() => {
     setChatId(null);
@@ -144,9 +136,9 @@ export function WorkspaceView({
   };
 
   const multiVideo = videos.length > 1;
-  const examples = data.example_questions?.length ? data.example_questions : multiVideo ? SUGGESTIONS_MULTI : SUGGESTIONS_SINGLE;
+  const examples = multiVideo ? SUGGESTIONS_MULTI : SUGGESTIONS_SINGLE;
 
-  const chatHeader = demo ? undefined : (
+  const chatHeader = (
     <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3">
       <div className="flex min-w-0 items-center gap-2 text-sm font-medium">
         <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -198,19 +190,18 @@ export function WorkspaceView({
     <ChatPanel
       className="h-full"
       header={chatHeader}
-      footer={chatFooter}
       messages={ask.messages}
       busy={ask.busy}
-      onSend={(q) => ask.send(q, demo ? { video_id: selectedId } : { chat_id: chatId, video_id: selectedId })}
+      onSend={(q) => ask.send(q, { chat_id: chatId, video_id: selectedId })}
       onStop={ask.stop}
       onSeek={onSeek}
-      onFeedback={demo ? undefined : onFeedback}
+      onFeedback={onFeedback}
       multiVideo={multiVideo}
       suggestions={examples}
       placeholder={multiVideo ? `Ask across ${videos.length} videos…` : "Ask about this video…"}
     />
   );
-  const summary = <SummaryView video={selected} onSeek={onSeek} demo={demo} />;
+  const summary = <SummaryView video={selected} onSeek={onSeek} />;
   const list = (
     <VideoList
       videos={videos}

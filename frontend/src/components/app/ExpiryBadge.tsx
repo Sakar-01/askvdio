@@ -2,7 +2,7 @@ import { Hourglass } from "lucide-react";
 import { cn, fmtTimeLeft } from "@/lib/utils";
 import { Badge } from "../ui/primitives";
 
-/** Videos users add are deleted 2 days after indexing; demo collections never expire. */
+/** Videos users add are deleted 2 days after indexing. */
 export function ExpiryBadge({ expiresAt, className }: { expiresAt: string | null; className?: string }) {
   if (!expiresAt) return null;
   const left = fmtTimeLeft(expiresAt);
